@@ -33,8 +33,8 @@ Two details the original proposal missed:
 
 ### Current Patterns
 
-1. **Handler Registry** - Each `core.cljs` defines a `config-handlers` map with `:subs` and `:events` (roughly 100 subs and 200 events, mostly identical across deployments)
-2. **Handler Override** - **Updated.** Deployments do not only add handlers, they *replace* base ones. NHAT overrides about sixteen core events (`:boot`, `:construct-urls`, `:merge-state`, `:re-boot`, `:load-hash-state`, `:initialise-layers`, `:create-save-state`, `:maybe-autosave`, `:map/feature-info-dispatcher`, `:map/add-layer`, `:map/add-layer-from-omnibar`, `:map.layer/download`, `:map/popup-closed`, both `:map.time/*` events, `:ui.side-by-side/active?`) and three subs (`:map.layer/legend`, `:map.layer/displayed-layers-lookup`, `:map.time/available-times`). TMA and the kiosk override `:boot`, `:re-boot`, and `:initialise-layers`. NHAT and the kiosk also register a no-op `:sok/boundary-layer-filter` because a shared component used to subscribe to it unconditionally.
+1. **Handler Registry** - **Updated 2026-11-16.** Handlers are now registered by `imas-seamap.handlers.registry/register-for-deployment!` from a base map plus per-feature maps selected by the deployment's `:features`, with each `core.cljs` keeping only a small `deployment-handlers` override map (boot flow and persisted state). The six hand-written `config-handlers` maps are gone; `scripts/handler-diff.clj` proves the generated maps match them.
+2. **Handler Override** - Deployments do not only add handlers, they *replace* base ones. NHAT overrides about sixteen core events (`:boot`, `:construct-urls`, `:merge-state`, `:re-boot`, `:load-hash-state`, `:initialise-layers`, `:create-save-state`, `:maybe-autosave`, `:map/feature-info-dispatcher`, `:map/add-layer`, `:map/add-layer-from-omnibar`, `:map.layer/download`, `:map/popup-closed`, both `:map.time/*` events, `:ui.side-by-side/active?`) and three subs (`:map.layer/legend`, `:map.layer/displayed-layers-lookup`, `:map.time/available-times`). TMA and the kiosk override `:boot`, `:re-boot`, and `:initialise-layers`. NHAT and the kiosk also register a no-op `:sok/boundary-layer-filter` because a shared component used to subscribe to it unconditionally.
 3. **Namespace-registered subs** - **Updated.** `map/subs.cljs` registers `:dbsubs/*` (layer 2) and `::msubs/*` (layer 3) subscriptions directly at load time, outside `config-handlers`. Registration is now a mixed model; see `ADRs/01-sub-handler-registration.md`.
 4. **Flag Propagation** - Removed on the branch. The `tma?` boolean used to propagate through 3+ levels of components.
 5. **Component Replacement** - Each deployment has its own `layout-app`. NHAT also has its own `map-component` (two synchronised Leaflet maps with a draggable divider), its own catalogue tabs, a bespoke "View Settings" drawer tab, and a drawer footer banner. Antarctica has its own `map-component` for the CRS.
@@ -401,7 +401,9 @@ Two consequences:
 
 ### 5. Feature-Based Handler Registration
 
-**Updated.** The original design ("base handlers plus per-feature additions") cannot express what the deployments actually do. See `handler-registration-options.md` for the alternatives considered and `ADRs/01-sub-handler-registration.md` for the map-valued sub syntax that `register-handlers!` should also accept.
+**Implemented 2026-11-16** (Phase 4b step 1). `handlers/registry.cljs` holds the base map, the small core-owned feature maps (time dimension, side-by-side maps, pinned legends), `feature-order`, and `register-for-deployment!`; `handlers/merge.cljs` holds the pure merge logic with unit tests; SOK, story maps, data-in-region and hazard-layers have their own `registry.cljs`. Each `core.cljs` keeps a `deployment-handlers` map of what is still deployment-specific, all of it boot-flow or persisted-state (the targets of sections 6 and 7), plus NHAT's featured-maps handlers because its boot flow still fetches story maps. Override order is logged in dev. `scripts/handler-diff.clj` compares the generated map for each deployment against its legacy `config-handlers` (from git) and reports missing, changed and extra keys; the two intentional differences are the no-op `:sok/boundary-layer-filter` stub, which non-SOK deployments no longer register, and TMA's `:welcome-layer/open?`, whose body was identical to the shared one. One behavioural trap it surfaced: the shared visibility events dispatch `:map.layer.selection/maybe-clear`, which TMA had no handler for; the data-in-region module now registers an explicit no-op so a data-in-region selection is not cleared when habitat layers are hidden.
+
+The original design ("base handlers plus per-feature additions") could not express what the deployments actually do. See `handler-registration-options.md` for the alternatives considered and `ADRs/01-sub-handler-registration.md` for the map-valued sub syntax that `register-handlers!` should also accept.
 
 Requirements learned from `develop`:
 
@@ -587,7 +589,7 @@ Still hard-coded despite having a subscription: the welcome dialogue (title, bod
 
 ### Phase 4b: Handler, Boot, and Persisted-State Extension Points (Medium Risk) — new
 
-1. Handler registry with ordered override (section 5). Split the six `config-handlers` maps into base plus feature modules; diff the generated maps against the originals to prove nothing changes.
+1. ~~Handler registry with ordered override (section 5).~~ Done 2026-11-16; see section 5 and `scripts/handler-diff.clj`.
 2. Boot flow from contributions (section 6). Validate by diffing the generated async-flow rules against the hand-written ones for each deployment.
 3. Persisted-state contributions (section 7), with the hash round-trip test in place first.
 4. Displayed-layer resolver registry; remove NHAT's three resolution overrides.
@@ -649,20 +651,24 @@ src/cljs/imas_seamap/
 │   ├── features.cljs         ✓ Feature flag subscriptions
 │   └── branding.cljs         ✓ Branding, map config, layout subscriptions
 ├── handlers/
-│   └── registry.cljs           Feature-based handler registration with ordered override (section 5)
+│   ├── registry.cljs         ✓ Feature-based handler registration with ordered override (section 5)
+│   └── merge.cljs            ✓ Pure merge logic (unit tested)
 ├── boot.cljs                   Boot flow built from feature contributions (section 6)
 ├── persisted_state.cljs        encode-state / filter-state / ajax-loaded-info from contributions (section 7)
-├── state_of_knowledge/registry.cljs
-├── story_maps/registry.cljs
-├── tas_marine_atlas/data_in_region/registry.cljs
-├── natural_hazards_atlas/registry.cljs   :feature/hazard-layers handlers, boot and persisted-state contributions
+├── state_of_knowledge/registry.cljs      ✓
+├── story_maps/registry.cljs              ✓
+├── tas_marine_atlas/registry.cljs        ✓ :feature/data-in-region
+├── natural_hazards_atlas/registry.cljs   ✓ :feature/hazard-layers handlers (boot and persisted-state contributions to come)
 └── views/
     └── layout.cljs             Unified slot-based layout (section 3)
 
 test/cljs/imas_seamap/
-├── config_test.cljs          ✓ (no shadow-cljs test build target yet; see Testing Strategy)
-├── handlers_registry_test.cljs
+├── config_test.cljs          ✓
+├── handlers_merge_test.cljs  ✓
 └── persisted_state_test.cljs   hash round-trip per deployment
+
+scripts/
+└── handler-diff.clj          ✓ generated-vs-legacy handler comparison (run with shadow-cljs clj-eval)
 ```
 
 ## Files to Eventually Remove
@@ -961,7 +967,7 @@ This approach means:
 2. ~~Add NHAT and kiosk configs to `deployments.cljs` and reconcile the TMA config with its code.~~ Done 2026-10-19, along with Antarctica and FoS reconciliation and the `all-features` set.
 3. ~~Add a shadow-cljs test build.~~ Done; `npx shadow-cljs compile test && node out/test.js`. The hash round-trip test (Testing Strategy) is still to write before Phase 4b touches persisted state.
 4. ~~Finish Phase 4 for Seamap Australia~~ (done 2026-10-19), then the kiosk.
-5. Start Phase 4b with the handler registry diff, which is additive and verifiable.
+5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. Next: the hash round-trip test, then boot-flow contributions (section 6).
 
 ---
 
