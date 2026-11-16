@@ -122,8 +122,8 @@
         (doseq [id [:natural-hazards-atlas :tmag-kiosk]]
           (is (not (contains? (:features (deployments/get-deployment id)) :feature/transect-control)) (str id))))
 
-      (testing "Region select is absent from Antarctica and the kiosk"
-        (is (not (contains? (:features antarctica) :feature/region-select)))
+      (testing "Region select is present on Antarctica (ISA-724) and absent from the kiosk"
+        (is (contains? (:features antarctica) :feature/region-select))
         (is (not (contains? (:features (deployments/get-deployment :tmag-kiosk)) :feature/region-select))))
 
       (testing "Plot Component feature"

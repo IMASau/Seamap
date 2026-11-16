@@ -55,7 +55,7 @@ Two details the original proposal missed:
 | On-map hazard legend (colour scale bar) | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ |
 | Plot Component (transect) | ✓ | ✗ | ✗ | ✓ | ✗ | ✗ |
 | Transect Control | ✓ | ✓ ("Measure") | ✓ ("Take a measurement") | ✓ | ✗ | ✗ |
-| Region select control | ✓ | ✓ (data-in-region variant) | ✗ | ✓ | ✓ ("Select Area of Interest") | ✗ |
+| Region select control | ✓ | ✓ (data-in-region variant) | ✓ (ISA-724, 2026-11) | ✓ | ✓ ("Select Area of Interest") | ✗ |
 | Settings button | ✓ | ✓ (no viewport-only toggle) | ✓ | ✓ | ✗ | ✗ |
 | Autosave toggle in control bar | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ |
 | Print, share, shortcuts, help controls | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ |
