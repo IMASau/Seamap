@@ -1084,7 +1084,13 @@
                 [:ui.catalogue/catalogue-add-nodes-to-layer :main layer "cat" [:category :data_classification]]]})
 
 (defn update-preview-layer [db [_ preview-layer]]
-  (assoc-in db [:map :preview-layer] preview-layer))
+  ;; Small hack here: the preview-layer has round-tripped through
+  ;; React, so its values are strings again not keywords (which
+  ;; doesn't break anything, but does call spec-validation issues).
+  ;; So, re-process it before adding to the app-db
+  (assoc-in db [:map :preview-layer]
+            (when preview-layer
+              (process-layer preview-layer))))
 
 
 (defn toggle-viewport-only [{:keys [db]} _]
