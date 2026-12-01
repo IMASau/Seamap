@@ -3,167 +3,31 @@
 ;;; Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 (ns imas-seamap.utils
   (:require [cemerick.url :as url]
-            [clojure.set :refer [index rename-keys] :as set]
             [clojure.string :as string]
             [clojure.walk :refer [keywordize-keys]]
-            [goog.crypt.base64 :as b64]
-            [cognitect.transit :as t]
             [imas-seamap.blueprint :as b]
+            [imas-seamap.persisted-state :as persisted-state]
+            [imas-seamap.state-paths :as state-paths]
             ["copy-to-clipboard" :as copy-to-clipboard]
             #_[debux.cs.core :refer [dbg] :include-macros true]))
 
-;;; Taken from https://github.com/district0x/district-cljs-utils/
-(letfn [(merge-in* [a b]
-          (if (map? a)
-            (merge-with merge-in* a b)
-            b))]
-  (defn merge-in
-    "Merge multiple nested maps."
-    [& args]
-    (reduce merge-in* nil args)))
-
-(defn select-keys*
-  "select-keys, but allows nested selection using vector paths."
-  [m paths]
-  (apply merge-in
-        (map #(cond
-                (nil? %)              nil
-                (not (sequential? %)) {% (get m %)}
-                (= 1 (count %))       {(first %) (get m (first %))}
-                :else                 {(first %) (select-keys* (get m (first %)) [(rest %)])})
-             paths)))
+;; Pure path helpers and the URL-hash encoding live in dependency-free namespaces
+;; (imas-seamap.state-paths, imas-seamap.persisted-state) so they can be unit-tested
+;; in node; re-exported here for existing callers.
+(def merge-in                     state-paths/merge-in)
+(def select-keys*                 state-paths/select-keys*)
+(def independent-map-state-path   state-paths/independent-map-state-path)
+(def get-independent-map-state    state-paths/get-independent-map-state)
+(def assoc-independent-map-state  state-paths/assoc-independent-map-state)
+(def update-independent-map-state state-paths/update-independent-map-state)
+(def encode-state                 persisted-state/encode-state)
+(def parse-state                  persisted-state/parse-state)
 
 ;;; http://blog.jayfields.com/2011/01/clojure-select-keys-select-values-and.html
 (defn select-values [map ks]
   (reduce #(conj %1 (map %2)) [] ks))
 
 (defn -equalise [[k v]] (str (name k) "=" v))
-
-(defn encode-state
-  "Returns a string suitable for storing in the URL's hash"
-  [{:keys [story-maps] map-state :map {boundaries-state :boundaries statistics-state :statistics} :state-of-knowledge :as db}]
-  (let [pruned-map (-> (select-keys*
-                        map-state
-                        [[:rich-layers :states]
-                         :center
-                         :zoom
-                         :active-layers
-                         :active-base-layer
-                         :viewport-only?
-                         :bounds])
-                       (rename-keys {:active-layers :active :active-base-layer :active-base})
-                       (update :active (partial map :id))
-                       (update :active-base :id))
-        pruned-boundaries (select-keys*
-                           boundaries-state
-                           [[:active-boundary]
-                            [:active-boundary-layer]
-                            [:amp :active-network]
-                            [:amp :active-park]
-                            [:amp :active-zone]
-                            [:amp :active-zone-iucn]
-                            [:amp :active-zone-id]
-                            [:imcra :active-provincial-bioregion]
-                            [:imcra :active-mesoscale-bioregion]
-                            [:meow :active-realm]
-                            [:meow :active-province]
-                            [:meow :active-ecoregion]])
-        pruned-statistics (select-keys*
-                           statistics-state
-                           [[:habitat :show-layers?]
-                            [:bathymetry :show-layers?]
-                            [:habitat-observations :show-layers?]])
-        pruned-story-maps (-> (select-keys story-maps [:featured-map])
-                              (update :featured-map :id))
-        db         (-> db
-                       (select-keys* [[:display :sidebar :selected]
-                                      [:display :catalogue :main]
-                                      [:display :pinned-legends?]
-                                      [:display :pinned-legends-scale]
-                                      [:display :left-drawer]
-                                      [:display :left-drawer-tab]
-                                      [:display :right-sidebars]
-                                      [:display :split-layer-range-value]
-                                      [:display :split-layer-container-x]
-                                      [:display :current-time]
-                                      [:filters :layers]
-                                      :layer-state
-                                      [:transect :show?]
-                                      [:transect :query]
-                                      [:feature :location]
-                                      [:feature :leaflet-props]
-                                      [:dynamic-pills :states]
-                                      :autosave?])
-                       (assoc :map pruned-map)
-                       (assoc-in [:state-of-knowledge :boundaries] pruned-boundaries)
-                       (assoc-in [:state-of-knowledge :statistics] pruned-statistics)
-                       (assoc :story-maps pruned-story-maps)
-                       #_(update-in [:display :catalogue :expanded] #(into {} (filter second %))))
-        legends    (->> db :layer-state :legend-shown (map :id))
-        opacities  (->> db :layer-state :opacity (reduce (fn [acc [k v]] (if (= v 100) acc (conj acc [(:id k) v]))) {}))
-        db*        (-> db
-                       (dissoc :layer-state)
-                       (assoc :legend-ids legends)
-                       (assoc :opacity-ids opacities))]
-    (b64/encodeString (t/write (t/writer :json) db*))))
-
-(defn- filter-state
-  "Given a state map, presumably from the hashed state, filter down to
-  only expected/allowed paths to prevent injection attacks."
-  [state]
-  (select-keys* state
-                [[:display :sidebar :selected]
-                 [:display :catalogue :main]
-                 [:display :pinned-legends?]
-                 [:display :pinned-legends-scale]
-                 [:display :left-drawer]
-                 [:display :left-drawer-tab]
-                 [:display :right-sidebars]
-                 [:display :split-layer-range-value]
-                 [:display :split-layer-container-x]
-                 [:display :current-time]
-                 [:filters :layers]
-                 [:state-of-knowledge :boundaries :active-boundary]
-                 [:state-of-knowledge :boundaries :active-boundary-layer]
-                 [:state-of-knowledge :boundaries :amp :active-network]
-                 [:state-of-knowledge :boundaries :amp :active-park]
-                 [:state-of-knowledge :boundaries :amp :active-zone]
-                 [:state-of-knowledge :boundaries :amp :active-zone-iucn]
-                 [:state-of-knowledge :boundaries :amp :active-zone-id]
-                 [:state-of-knowledge :boundaries :imcra :active-provincial-bioregion]
-                 [:state-of-knowledge :boundaries :imcra :active-mesoscale-bioregion]
-                 [:state-of-knowledge :boundaries :meow :active-realm]
-                 [:state-of-knowledge :boundaries :meow :active-province]
-                 [:state-of-knowledge :boundaries :meow :active-ecoregion]
-                 [:state-of-knowledge :statistics :habitat :show-layers?]
-                 [:state-of-knowledge :statistics :bathymetry :show-layers?]
-                 [:state-of-knowledge :statistics :habitat-observations :show-layers?]
-                 [:story-maps :featured-map]
-                 [:transect :show?]
-                 [:transect :query]
-                 [:map :active]
-                 [:map :active-base]
-                 [:map :center]
-                 [:map :zoom]
-                 [:map :bounds]
-                 [:map :viewport-only?]
-                 [:map :rich-layers :states]
-                 [:feature :location]
-                 [:feature :leaflet-props]
-                 [:dynamic-pills :states]
-                 :legend-ids
-                 :opacity-ids
-                 :autosave?
-                 :config]))
-
-(defn parse-state [hash-str]
-  (try
-   (let [decoded   (b64/decodeString hash-str)
-         reader    (t/reader :json)]
-     (->> decoded
-          (t/read reader)
-          filter-state))
-   (catch js/Object e {})))
 
 (defn ids->layers [ids layers]
   ;; Preserve the ordering of ids (these come from the serialised state, so dictates the stacking order)
@@ -374,29 +238,3 @@
         (interpose " OR " (map #(value->cql-filter cql-property data-type %) value)))
        ")"))
     (when value (value->cql-filter cql-property data-type value))))
-
-(defn independent-map-state-path
-  "Path to value for the state of a map by given map-id."
-  [map-id path]
-  (concat (when map-id [:independent-map-state map-id]) path))
-
-(defn get-independent-map-state
-  "Gets the independent map state for a given path. If no state for the given map
-   ID, defaults to value from single map state."
-  [db map-id path]
-  (let [independent-map-state-path (independent-map-state-path map-id path)]
-    (get-in db independent-map-state-path (get-in db path))))
-
-(defn assoc-independent-map-state
-  "Assocs the given value at the given path for the independent map state for the
-   given map ID. If no given map ID, defaults to associng in the single map state."
-  [db map-id path val]
-  (let [independent-map-state-path (independent-map-state-path map-id path)]
-    (assoc-in db independent-map-state-path val)))
-
-(defn update-independent-map-state
-  "Updates the given value at the given path for the independent map state for the
-   given map ID. If no given map ID, defaults to updating in the single map state."
-  [db map-id path f]
-  (let [independent-map-state-path (independent-map-state-path map-id path)]
-    (update-in db independent-map-state-path f)))

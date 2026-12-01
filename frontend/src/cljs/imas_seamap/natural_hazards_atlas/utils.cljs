@@ -2,133 +2,14 @@
 ;;; Copyright (c) 2017, Institute of Marine & Antarctic Studies.  Written by Condense Pty Ltd.
 ;;; Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 (ns imas-seamap.natural-hazards-atlas.utils
-  (:require [clojure.set :refer [rename-keys]]
-            [clojure.string :as string]
-            [goog.crypt.base64 :as b64]
-            [cognitect.transit :as t]
+  (:require [clojure.string :as string]
             [imas-seamap.utils :as utils :refer [select-keys* first-where]]
-            [imas-seamap.map.utils :as map-utils]))
+            [imas-seamap.map.utils :as map-utils]
+            [imas-seamap.natural-hazards-atlas.persisted-state :as persisted-state]))
 
-(defn encode-state
-  "Returns a string suitable for storing in the URL's hash"
-  [{:keys [story-maps] map-state :map :as db}]
-  (let [pruned-map (-> (select-keys*
-                        map-state
-                        [[:rich-layers :states]
-                         :center
-                         :zoom
-                         :active-layers
-                         :active-base-layer
-                         :viewport-only?
-                         :bounds])
-                       (rename-keys {:active-layers :active :active-base-layer :active-base})
-                       (update :active (partial map :id))
-                       (update :active-base :id))
-        pruned-story-maps (-> (select-keys story-maps [:featured-map])
-                              (update :featured-map :id))
-        db         (-> db
-                       (select-keys* [[:display :sidebar :selected]
-                                      [:display :catalogue :main]
-                                      [:display :left-drawer]
-                                      [:display :left-drawer-tab]
-                                      [:display :right-sidebars]
-                                      [:display :split-layer-range-value]
-                                      [:display :split-layer-container-x]
-                                      [:display :current-time]
-                                      [:display :side-by-side :active?]
-                                      [:display :side-by-side :split-ratio]
-                                      [:filters :layers]
-                                      :layer-state
-                                      [:transect :show?]
-                                      [:transect :query]
-                                      [:feature :location]
-                                      [:feature :leaflet-props]
-                                      [:dynamic-pills :states]
-                                      [:current-view :selected-cmip-phase-id]
-                                      [:current-view :selected-model-id]
-                                      [:current-view :selected-scenario-id]
-                                      [:current-view :selected-seasonal-data-id]
-                                      [:current-view :is-historic?]
-                                      [:current-view :selected-time-period-id]
-                                      (utils/independent-map-state-path :map-2 [:display :current-time])
-                                      (utils/independent-map-state-path :map-2 [:current-view :selected-cmip-phase-id])
-                                      (utils/independent-map-state-path :map-2 [:current-view :selected-model-id])
-                                      (utils/independent-map-state-path :map-2 [:current-view :selected-scenario-id])
-                                      (utils/independent-map-state-path :map-2 [:current-view :selected-seasonal-data-id])
-                                      (utils/independent-map-state-path :map-2 [:current-view :is-historic?])
-                                      (utils/independent-map-state-path :map-2 [:current-view :selected-time-period-id])
-                                      :autosave?])
-                       (assoc :map pruned-map)
-                       (assoc :story-maps pruned-story-maps)
-                       #_(update-in [:display :catalogue :expanded] #(into {} (filter second %))))
-        legends    (->> db :layer-state :legend-shown (map :id))
-        opacities  (->> db :layer-state :opacity (reduce (fn [acc [k v]] (if (= v 100) acc (conj acc [(:id k) v]))) {}))
-        
-        db (assoc-in db [:display :load-time] (get-in db [:display :current-time]))
-        db (utils/assoc-independent-map-state db :map-2 [:display :load-time] (utils/get-independent-map-state db :map-2 [:display :current-time]))
-        db*        (-> db
-                       (dissoc :layer-state)
-                       (assoc :legend-ids legends)
-                       (assoc :opacity-ids opacities))]
-    (b64/encodeString (t/write (t/writer :json) db*))))
-
-(defn- filter-state
-  "Given a state map, presumably from the hashed state, filter down to
-  only expected/allowed paths to prevent injection attacks."
-  [state]
-  (select-keys* state
-                [[:display :sidebar :selected]
-                 [:display :catalogue :main]
-                 [:display :left-drawer]
-                 [:display :left-drawer-tab]
-                 [:display :right-sidebars]
-                 [:display :split-layer-range-value]
-                 [:display :split-layer-container-x]
-                 [:display :current-time]
-                 [:display :load-time]
-                 [:display :side-by-side :active?]
-                 [:display :side-by-side :split-ratio]
-                 [:filters :layers]
-                 [:story-maps :featured-map]
-                 [:transect :show?]
-                 [:transect :query]
-                 [:map :active]
-                 [:map :active-base]
-                 [:map :center]
-                 [:map :zoom]
-                 [:map :bounds]
-                 [:map :viewport-only?]
-                 [:map :rich-layers :states]
-                 [:feature :location]
-                 [:feature :leaflet-props]
-                 [:dynamic-pills :states]
-                 [:current-view :selected-cmip-phase-id]
-                 [:current-view :selected-model-id]
-                 [:current-view :selected-scenario-id]
-                 [:current-view :selected-seasonal-data-id]
-                 [:current-view :selected-time-period-id]
-                 [:current-view :is-historic?]
-                 (utils/independent-map-state-path :map-2 [:display :current-time])
-                 (utils/independent-map-state-path :map-2 [:display :load-time])
-                 (utils/independent-map-state-path :map-2 [:current-view :selected-cmip-phase-id])
-                 (utils/independent-map-state-path :map-2 [:current-view :selected-model-id])
-                 (utils/independent-map-state-path :map-2 [:current-view :selected-scenario-id])
-                 (utils/independent-map-state-path :map-2 [:current-view :selected-seasonal-data-id])
-                 (utils/independent-map-state-path :map-2 [:current-view :is-historic?])
-                 (utils/independent-map-state-path :map-2 [:current-view :selected-time-period-id])
-                 :legend-ids
-                 :opacity-ids
-                 :autosave?
-                 :config]))
-
-(defn parse-state [hash-str]
-  (try
-    (let [decoded   (b64/decodeString hash-str)
-          reader    (t/reader :json)]
-      (->> decoded
-           (t/read reader)
-           filter-state))
-    (catch js/Object e {})))
+;; Re-exported from the dependency-free namespace for existing callers.
+(def encode-state persisted-state/encode-state)
+(def parse-state  persisted-state/parse-state)
 
 (defn ajax-loaded-info
   "Returns db of all the info retrieved via ajax"

@@ -518,6 +518,11 @@ Independent-map state (`utils/independent-map-state-path :map-2 ...`) is just mo
 
 A per-deployment **hash round-trip test** (encode, parse, compare) is the first automated test worth writing; see *Testing Strategy*.
 
+**Progress 2026-12-01.** The three variants' `encode-state` / `filter-state` / `parse-state` were moved verbatim into dependency-free namespaces (`persisted_state.cljs` in core, TMA and NHAT; path helpers in `state_paths.cljs`) with re-exports from the original `utils` namespaces, because the originals pull in Blueprint and Leaflet at load and could not be tested in node. `test/cljs/imas_seamap/persisted_state_test.cljs` now pins each variant's persisted-path set, checks that nothing outside it survives parsing, and checks that a hand-crafted hash cannot inject unlisted paths. `fixtures/production_hashes.cljs` is ready for real shareable-URL hashes (none captured yet). Two findings for the contributions work:
+
+- `:config` is on every allow-list but never written by any encoder. Since `:merge-state` deep-merges the parsed hash into app-db after `:construct-urls` has run, a crafted URL can replace `[:config :urls]` and redirect API requests. Remove it from the allow-list; the test `config-is-allowed-but-never-written` pins the current behaviour so the fix is deliberate.
+- `filter-state` yields `nil` at every allowed path absent from the hash, and `merge-in` lets a nil scalar overwrite the db value. So loading a hash from an older version resets any path that version did not persist, rather than leaving the default. The contributed-paths version should drop absent paths instead of nil-filling them.
+
 ### 8. Unified Entry Point
 
 **Updated.** Single `core.cljs` that reads the deployment id from the page. The branch already has the deployment-id arity on `imas-seamap.core/init`; what remains is feature-driven handler registration, the body class, and requiring every deployment namespace so their registry entries exist before first render.
@@ -591,7 +596,7 @@ Still hard-coded despite having a subscription: the welcome dialogue (title, bod
 
 1. ~~Handler registry with ordered override (section 5).~~ Done 2026-11-16; see section 5 and `scripts/handler-diff.clj`.
 2. Boot flow from contributions (section 6). Validate by diffing the generated async-flow rules against the hand-written ones for each deployment.
-3. Persisted-state contributions (section 7), with the hash round-trip test in place first.
+3. Persisted-state contributions (section 7). ~~Hash round-trip test first~~ (done 2026-12-01); production hash fixtures still to capture.
 4. Displayed-layer resolver registry; remove NHAT's three resolution overrides.
 5. Move NHAT onto the unified layout with `:map :map/side-by-side`.
 
@@ -654,7 +659,10 @@ src/cljs/imas_seamap/
 │   ├── registry.cljs         ✓ Feature-based handler registration with ordered override (section 5)
 │   └── merge.cljs            ✓ Pure merge logic (unit tested)
 ├── boot.cljs                   Boot flow built from feature contributions (section 6)
-├── persisted_state.cljs        encode-state / filter-state / ajax-loaded-info from contributions (section 7)
+├── persisted_state.cljs      ✓ encode-state / filter-state / parse-state (pure move 2026-12-01; contributions still to do, section 7)
+├── state_paths.cljs          ✓ select-keys*, merge-in, independent-map-state helpers (dependency-free)
+├── tas_marine_atlas/persisted_state.cljs        ✓
+├── natural_hazards_atlas/persisted_state.cljs   ✓
 ├── state_of_knowledge/registry.cljs      ✓
 ├── story_maps/registry.cljs              ✓
 ├── tas_marine_atlas/registry.cljs        ✓ :feature/data-in-region
@@ -665,7 +673,8 @@ src/cljs/imas_seamap/
 test/cljs/imas_seamap/
 ├── config_test.cljs          ✓
 ├── handlers_merge_test.cljs  ✓
-└── persisted_state_test.cljs   hash round-trip per deployment
+├── persisted_state_test.cljs ✓ hash round-trip per variant, allow-list and injection checks
+└── fixtures/production_hashes.cljs ✓ (empty: production hashes still to capture)
 
 scripts/
 └── handler-diff.clj          ✓ generated-vs-legacy handler comparison (run with shadow-cljs clj-eval)
@@ -963,11 +972,11 @@ This approach means:
 
 ## Next Steps
 
-1. Commit `config/components.cljs`, the Antarctica logo image, and `tmag-kiosk.html`, all untracked on the branch (the kiosk and Antarctica resolutions are still in flux, so this waits on them).
+1. ~~Commit `config/components.cljs` and the Antarctica logo~~ (done). `tmag-kiosk.html` is still untracked, so the repository has no committed page that boots the kiosk.
 2. ~~Add NHAT and kiosk configs to `deployments.cljs` and reconcile the TMA config with its code.~~ Done 2026-10-19, along with Antarctica and FoS reconciliation and the `all-features` set.
 3. ~~Add a shadow-cljs test build.~~ Done; `npx shadow-cljs compile test && node out/test.js`. The hash round-trip test (Testing Strategy) is still to write before Phase 4b touches persisted state.
 4. ~~Finish Phase 4 for Seamap Australia~~ (done 2026-10-19), then the kiosk.
-5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. Next: the hash round-trip test, then boot-flow contributions (section 6).
+5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. ~~Hash round-trip test~~ done 2026-12-01. Next: capture production hash fixtures, then boot-flow contributions (section 6).
 
 ---
 
