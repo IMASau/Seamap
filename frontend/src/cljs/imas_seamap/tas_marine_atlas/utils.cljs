@@ -34,4 +34,5 @@
     :habitat-colours
     :habitat-titles
     :sorting
-    :config]))
+    :config
+    :deployment-config])) ; the deployment's config must survive a reset, like its urls

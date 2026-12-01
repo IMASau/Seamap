@@ -31,22 +31,30 @@
   (assoc-in db [:config :urls]
             (boot/construct-urls (get-in db [:config :url-paths]) (get-in db [:config :url-base]))))
 
+(defn apply-deployment-config
+  "Store the deployment config in app-db and apply its map CRS, centre, zoom and
+   zoom limits. Used at boot and again on :re-boot, since a reset starts from the
+   default db, which knows nothing about the deployment."
+  [db deployment-config]
+  (cond-> db
+    deployment-config
+    (-> (assoc :deployment-config deployment-config)
+        (update :map merge (select-keys (:map deployment-config) [:crs :center :zoom :min-zoom :max-zoom])))))
+
 (defn initial-db
   "The app-db a deployment boots with: the base schema `db` with the runtime URL
-   bases applied and, when a deployment config is given, the config stored under
-   :deployment-config and its map CRS, centre, zoom and zoom limits applied.
+   bases and the deployment config applied.
 
    Shared by the deployment-specific :boot handlers so they all initialise the same
    way; only their boot flows differ."
   [db api-url-base media-url-base wordpress-url-base img-url-base deployment-config]
-  (cond-> (assoc-in db [:config :url-base]
-                    {:api-url-base       api-url-base
-                     :media-url-base     media-url-base
-                     :wordpress-url-base wordpress-url-base
-                     :img-url-base       img-url-base})
-    deployment-config
-    (-> (assoc :deployment-config deployment-config)
-        (update :map merge (select-keys (:map deployment-config) [:crs :center :zoom :min-zoom :max-zoom])))))
+  (-> db
+      (assoc-in [:config :url-base]
+                {:api-url-base       api-url-base
+                 :media-url-base     media-url-base
+                 :wordpress-url-base wordpress-url-base
+                 :img-url-base       img-url-base})
+      (apply-deployment-config deployment-config)))
 
 (defn boot*
   "Boot with `default-db` as the starting app-db. The boot flow (requests to
@@ -127,6 +135,7 @@
 
 (defn re-boot [{:keys [db]} _]
   (let [db (merge-in db/default-db (ajax-loaded-info db))
+        db (apply-deployment-config db (:deployment-config db))
         startup-layers (get-in db [:map :keyed-layers :startup] [])
         db (-> db
                (assoc-in [:map :active-layers] startup-layers)

@@ -78,6 +78,7 @@
 
 (defn re-boot [{:keys [db]} _]
   (let [db (merge-in db/default-db (ajax-loaded-info db))
+        db (events/apply-deployment-config db (:deployment-config db))
         startup-layers (get-in db [:map :keyed-layers :startup] [])
         db (-> db
                (assoc-in [:map :active-layers] startup-layers)

@@ -163,7 +163,8 @@
     :habitat-colours
     :habitat-titles
     :sorting
-    :config]))
+    :config
+    :deployment-config])) ; the deployment's config must survive a reset, like its urls
 
 (defn decode-html-entities
   "Removes HTML entities from an HTML entity encoded string:

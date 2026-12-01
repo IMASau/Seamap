@@ -39,7 +39,8 @@
     :habitat-colours
     :habitat-titles
     :sorting
-    :config]))
+    :config
+    :deployment-config])) ; the deployment's config must survive a reset, like its urls
 
 ;; Time periods with a `:display-year` show only that year's data (the average of
 ;; the projected values across the period), instead of a selectable timeline.
