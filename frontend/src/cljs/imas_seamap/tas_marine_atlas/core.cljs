@@ -33,14 +33,11 @@
    contributions (proposal sections 6 and 7)."
   {:events
    {:boot                                 [tmaevents/boot (re-frame/inject-cofx :save-code) (re-frame/inject-cofx :hash-code) (re-frame/inject-cofx :local-storage/get [:seamap-app-state])]
-    :construct-urls                       tmaevents/construct-urls
     :create-save-state                    [tmaevents/create-save-state]
-    :initialise-layers                    [tmaevents/initialise-layers]
     :maybe-autosave                       [tmaevents/maybe-autosave]
     :merge-state                          [tmaevents/merge-state]
     :re-boot                              [tmaevents/re-boot]
     :map/initialise-display               [tmaevents/show-initial-layers]
-    :ui/show-loading                      tmaevents/loading-screen
     :welcome-layer/close                  tmaevents/welcome-layer-close}})
 
 (def deployment-id :tas-marine-atlas)

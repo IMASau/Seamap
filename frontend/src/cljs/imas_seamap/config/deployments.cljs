@@ -64,6 +64,7 @@
                   :feature/settings
                   :feature/viewport-only
                   :feature/pinned-legends
+                  :feature/outage-message
                   :feature/layer-preview}
 
    ;; Layout configuration (Phase 4: Unified layout). Hotkeys and helper overlay
@@ -136,12 +137,14 @@
                   :height 86}
     :url         "https://tasmarineatlas.org"
     :title       "Tasmania's Marine Atlas"
-    :welcome     {:title       [:<> "Welcome to" [:br] "Tasmania's Marine Atlas."]
-                  :content     :welcome/tas-marine-atlas
-                  :button-text "Explore the Atlas"}
+    :welcome     {:title         [:<> "Welcome to" [:br] "Tasmania's Marine Atlas."]
+                  :content       :welcome/tas-marine-atlas
+                  :button-text   "Explore the Atlas"
+                  :open-on-boot? false} ; starts open via :initial-state, on every visit
     :labels      {:region-control   "Find Data in Region"
                   :transect-control "Measure"
-                  :layer-info       "Layer info"}
+                  :layer-info       "Layer info"
+                  :loading          "Loading Tasmania Marine Atlas..."}
     :links       {:main-site    "https://tasmarineatlas.org"
                   :sea-country  "https://storymaps.arcgis.com/stories/22672ae2d60f424f8d1e024232cfa885"}}
 
@@ -162,7 +165,8 @@
                   :feature/floating-pills
                   :feature/transect-control
                   :feature/settings
-                  :feature/pinned-legends}
+                  :feature/pinned-legends
+                  :feature/outage-message}
 
    ;; Layout configuration (Phase 4: Unified layout)
    :layout      {:left-drawer    {:tabs          [:catalogue :active-layers :featured-maps]
@@ -252,24 +256,24 @@
                  :min-zoom 1
                  :max-zoom 15}  ; ISA-657 (see imas-seamap.interop.leaflet/crs-epsg3031)
 
-   ;; Feature flags. The current Antarctica layout has no SOK pills (its
-   ;; floating-pills only shows side-by-side views), but it does register the
-   ;; SOK handlers and has a Featured Maps tab. Region-select was added in ISA-724.
-   :features    #{:feature/state-of-knowledge
-                  :feature/featured-maps
+   ;; Feature flags. Antarctica used to register the state-of-knowledge handlers
+   ;; but never fetched SOK data and rendered no SOK pill, so the feature was
+   ;; dormant; dropped 2026-12-01 when boot requests became feature-driven.
+   ;; Region-select was added in ISA-724.
+   :features    #{:feature/featured-maps
                   :feature/floating-pills
                   :feature/transect-control
                   :feature/region-select
                   :feature/settings
                   :feature/viewport-only
                   :feature/pinned-legends
+                  :feature/outage-message
                   :feature/layer-preview}
 
    ;; Layout configuration (Phase 4: Unified layout)
    :layout      {:left-drawer    {:tabs [:catalogue :active-layers :featured-maps]}
-                 :right-drawer   {:story-map          :featured-map/drawer
-                                  :state-of-knowledge :sok/panel
-                                  :dynamic-pill       :dynamic-pill/drawer}
+                 :right-drawer   {:story-map    :featured-map/drawer
+                                  :dynamic-pill :dynamic-pill/drawer}
                  :footer         []  ; No plot component
                  :floating-pills [:pill/side-by-side-views]
                  :map-overlays   [:overlay/pinned-legends]
@@ -289,8 +293,6 @@
                                    :helperPosition "bottom"
                                    :helperText     "Toggle layer visibility, view info and metadata, show legend, adjust transparency, choose from download options (habitat data)"
                                    :padding        0}
-                                  {:id "state-of-knowledge-pill"
-                                   :helperText "Select a management region to view summaries of the current state of research knowledge for the area"}
                                   {:selector       ".leaflet-control-layers-toggle"
                                    :helperText     "Select from available basemaps"
                                    :helperPosition "left"}
@@ -312,47 +314,10 @@
                                    :helperText "Draw a transect to show a depth profile of habitat data"
                                    :helperPosition "top"}]}
 
-   ;; Feature-specific state initialization (same as Australia)
    :initial-state
-   {:display {:welcome-overlay false}
-    :state-of-knowledge
-    {:boundaries {:active-boundary nil
-                  :active-boundary-layer nil
-                  :amp   {:active-network   nil
-                          :active-park      nil
-                          :active-zone      nil
-                          :active-zone-iucn nil
-                          :active-zone-id   nil}
-                  :imcra {:active-provincial-bioregion nil
-                          :active-mesoscale-bioregion  nil}
-                  :meow  {:active-realm     nil
-                          :active-province  nil
-                          :active-ecoregion nil}}
-     :statistics {:habitat {:results      []
-                            :loading?     false
-                            :show-layers? false}
-                  :bathymetry {:results      []
-                               :loading?     false
-                               :show-layers? false}
-                  :habitat-observations {:global-archive nil
-                                        :sediment       nil
-                                        :squidle        nil
-                                        :loading?       false
-                                        :show-layers?   false}}}}
+   {:display {:welcome-overlay false}}
 
-   ;; Feature-specific URL paths (same as Australia)
-   :url-paths {:amp-boundaries        "habitat/ampboundaries"
-               :imcra-boundaries      "habitat/imcraboundaries"
-               :meow-boundaries       "habitat/meowboundaries"
-               :habitat-statistics    "habitat/habitatstatistics"
-               :bathymetry-statistics "habitat/bathymetrystatistics"
-               :habitat-observations  "habitat/habitatobservations"
-               :region-reports        "regionreports/"
-               :region-report-pages   "region-reports/"}})
-
-;;; =============================================================================
-;;; FUTURES OF SEAFOOD
-;;; =============================================================================
+   :url-paths {}})
 
 (def futures-of-seafood
   {:id          :futures-of-seafood
@@ -391,6 +356,7 @@
                   :feature/viewport-only
                   :feature/region-select
                   :feature/pinned-legends
+                  :feature/outage-message
                   :feature/layer-preview}
 
    ;; Layout configuration (Phase 4: Unified layout)
@@ -456,7 +422,8 @@
                   :feature/side-by-side-maps
                   :feature/time-dimension
                   :feature/hazard-layers
-                  :feature/autosave-control}
+                  :feature/autosave-control
+                  :feature/outage-message}
 
    :layout      {:map            :map/side-by-side
                  :left-drawer    {:tabs   [:catalogue :active-layers :nhat/current-view]
@@ -579,6 +546,7 @@
     :feature/data-providers      ; data-providers listing (site configuration)
     :feature/data-download       ; download options in layer info
     :feature/settings            ; settings button and overlay
+    :feature/outage-message      ; outage-message dialogue, opened once loading finishes
     :feature/viewport-only       ; "viewport layers only" catalogue filter toggle in settings
     :feature/pinned-legends      ; pinned legends panels over the map
     :feature/layer-preview       ; hover preview image for catalogue layers

@@ -98,10 +98,10 @@
           antarctica (deployments/get-deployment :seamap-antarctica)
           fos (deployments/get-deployment :futures-of-seafood)]
 
-      (testing "State of Knowledge feature"
+      (testing "State of Knowledge feature (Antarctica's was dormant; dropped 2026-12-01)"
         (is (contains? (:features australia) :feature/state-of-knowledge))
         (is (not (contains? (:features tma) :feature/state-of-knowledge)))
-        (is (contains? (:features antarctica) :feature/state-of-knowledge))
+        (is (not (contains? (:features antarctica) :feature/state-of-knowledge)))
         (is (not (contains? (:features fos) :feature/state-of-knowledge))))
 
       (testing "Data in Region feature"

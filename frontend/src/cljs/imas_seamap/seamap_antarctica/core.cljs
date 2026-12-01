@@ -31,7 +31,6 @@
    contributions (proposal section 6)."
   {:events
    {:boot                                 [antevents/boot (re-frame/inject-cofx :save-code) (re-frame/inject-cofx :hash-code) (re-frame/inject-cofx :local-storage/get [:seamap-app-state])]
-    :initialise-layers                    [antevents/initialise-layers]
     :re-boot                              [antevents/re-boot]}})
 
 (defonce root (delay (createRoot (gdom/getElement "app"))))

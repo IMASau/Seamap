@@ -11,7 +11,6 @@
             [day8.re-frame.http-fx]
             ["@blueprintjs/core" :as Blueprint]
             [imas-seamap.blueprint :refer [hotkeys-provider]]
-            [imas-seamap.futuresofseafood.events :as fosevents]
             [imas-seamap.fx]
             [imas-seamap.handlers.registry :as registry]
             [imas-seamap.protocols]
@@ -25,14 +24,9 @@
 
 
 (def deployment-handlers
-  "Handlers this deployment registers over the base and feature handlers.
-
-   Boot flow without state of knowledge, region reports or the welcome dialogue.
-   To become boot-flow contributions (proposal section 6)."
-  {:events
-   {:boot                                 [fosevents/boot (re-frame/inject-cofx :save-code) (re-frame/inject-cofx :hash-code) (re-frame/inject-cofx :local-storage/get [:seamap-app-state])]
-    :initialise-layers                    [fosevents/initialise-layers]
-    :re-boot                              [fosevents/re-boot]}})
+  "Futures of Seafood has no deployment-specific handlers: its boot sequence
+   comes from imas-seamap.boot and its features, and it uses the base db."
+  nil)
 
 (def deployment-id :futures-of-seafood)
 

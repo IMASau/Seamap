@@ -109,8 +109,25 @@
 ;; Intentional differences, with the reason.
 (def allowed-missing
   {:sok/boundary-layer-filter "no-op stub for non-SOK deployments; its only consumer is now gated on :feature/state-of-knowledge"})
+(defn allowed-missing-for
+  "Deployment-specific allowances: reason string, or nil."
+  [id k]
+  (or (allowed-missing k)
+      (when (and (= id :seamap-antarctica) (= "sok" (namespace k)))
+        "Antarctica never fetched SOK data nor rendered a SOK pill; dormant feature dropped 2026-12-01")
+      (when (and (= id :natural-hazards-atlas) (#{"sm" "sm.featured-map"} (namespace k)))
+        "NHAT fetched story maps but has no featured-maps UI; dropped 2026-12-01")))
 (def allowed-changed
   {[:tas-marine-atlas :subs :welcome-layer/open?] "tmasubs/welcome-layer-open? had the same body as subs/welcome-layer-open?"})
+(def boot-handlers
+  "Deployment copies replaced 2026-12-01 by the shared handlers, whose behaviour
+   is now driven by imas-seamap.boot from the deployment's features (checked by
+   scripts/boot-diff.clj). FoS and the kiosk also used the base db, so their
+   boot/re-boot copies were identical to the base ones."
+  #{:boot :initialise-layers :construct-urls :re-boot :ui/show-loading})
+(defn allowed-changed-for [id kind k]
+  (or (allowed-changed [id kind k])
+      (when (and (= kind :events) (boot-handlers k)) "deployment copy replaced by the shared, feature-driven boot handler")))
 
 (def failures (atom 0))
 (doseq [[id path] cores]
@@ -123,11 +140,11 @@
             extra   (sort (remove (set (keys l)) (keys g)))
             changed (sort (for [[k v] l :when (and (contains? g k) (not= v (g k)))] k))]
         (doseq [k missing]
-          (if (allowed-missing k)
-            (println "  dropped " kind k " -- " (allowed-missing k))
+          (if-let [why (allowed-missing-for id k)]
+            (println "  dropped " kind k " -- " why)
             (do (swap! failures inc) (println "  MISSING " kind k))))
         (doseq [k changed]
-          (if-let [why (allowed-changed [id kind k])]
+          (if-let [why (allowed-changed-for id kind k)]
             (println "  changed " kind k " -- " why)
             (do (swap! failures inc)
                 (println "  CHANGED " kind k "\n     legacy:" (pr-str (get l k)) "\n     new:   " (pr-str (get g k))))))

@@ -47,7 +47,7 @@ Two details the original proposal missed:
 
 | Feature | Australia | TMA | Antarctica | FoS | NHAT | Kiosk |
 |---------|-----------|-----|------------|-----|------|-------|
-| State-of-Knowledge (panel, pills) | ✓ | ✗ | ✓ (handlers; no pills rendered) | ✗ | ✗ | ✗ |
+| State-of-Knowledge (panel, pills) | ✓ | ✗ | ✗ (dormant handlers dropped 2026-12-01) | ✗ | ✗ | ✗ |
 | Data-in-Region | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ |
 | Featured Maps tab | ✓ | ✓ | ✓ | ✗ | ✗ | ✓ (only tab) |
 | Rich-layer side-by-side pills | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ |
@@ -70,7 +70,7 @@ Two details the original proposal missed:
 | Custom CRS | ✗ | ✗ | ✓ (EPSG:3031) | ✗ | ✗ | ✗ |
 | Map max bounds | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ |
 | Data Providers | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| Extra boot requests | SOK, region reports | data-in-region | SOK | none | CMIP phases, models, scenarios, seasons | none |
+| Extra boot requests | SOK, region reports | none (data-in-region is on demand) | none | none | CMIP phases, models, scenarios, seasons | none |
 
 ### Current Problems
 
@@ -450,7 +450,9 @@ Validation step: for each of the six deployments, diff `(handlers-for (:features
 
 ### 6. Boot Flow and Data Loading
 
-**New.** Each deployment has its own copy of three async-flow definitions (`boot-flow`, `boot-flow-hash-state`, `boot-flow-save-state`) and its own `initialise-layers`, differing only in which requests are made and which responses the flow waits for before `:map/initialise-display`. NHAT adds four requests and waits for four events; TMA, NHAT, and the kiosk skip the SOK and region-report requests.
+**Implemented 2026-12-01** (Phase 4b step 2). `imas-seamap.boot` (a `.cljc`, pure data) builds the async-flow, the initial request list and `[:config :urls]` from a base plus per-feature contributions: featured maps contribute the story-maps request; state of knowledge contributes the region-report and boundary requests, the matching wait-events and the three statistics dispatches; hazard layers contribute the four current-view requests and waits. The loading message comes from `[:branding :labels :loading]`, the loaded-dispatches from `[:branding :welcome :open-on-boot?]` and `:feature/outage-message`. `events/boot*` takes the deployment's db, so TMA, Antarctica and NHAT keep a three-line `boot` wrapper; FoS and the kiosk use the base db and their `events.cljs` files are deleted. `scripts/boot-diff.clj` loads the builder on the JVM and compares its flows, requests and urls for each deployment against the legacy code in git; `test/cljs/imas_seamap/boot_test.cljs` covers the builder. Behaviour changes, all listed in the script with reasons: FoS now fetches dynamic pills (base) and no longer fetches region reports it never consumed; NHAT waits for dynamic pills like everyone else and no longer fetches story maps it has no UI for; Antarctica's dormant state-of-knowledge feature (handlers registered, nothing fetched, nothing rendered) is dropped from its config rather than start fetching SOK data on boot.
+
+Each deployment used to have its own copy of three async-flow definitions (`boot-flow`, `boot-flow-hash-state`, `boot-flow-save-state`) and its own `initialise-layers`, differing only in which requests are made and which responses the flow waits for before `:map/initialise-display`. NHAT adds four requests and waits for four events; TMA, NHAT, and the kiosk skip the SOK and region-report requests.
 
 Proposal: core builds the flow from contributions, and features (or the deployment's `:boot` key) contribute requests, wait-events, and URL paths.
 
@@ -595,7 +597,7 @@ Still hard-coded despite having a subscription: the welcome dialogue (title, bod
 ### Phase 4b: Handler, Boot, and Persisted-State Extension Points (Medium Risk) — new
 
 1. ~~Handler registry with ordered override (section 5).~~ Done 2026-11-16; see section 5 and `scripts/handler-diff.clj`.
-2. Boot flow from contributions (section 6). Validate by diffing the generated async-flow rules against the hand-written ones for each deployment.
+2. ~~Boot flow from contributions (section 6).~~ Done 2026-12-01; `scripts/boot-diff.clj`.
 3. Persisted-state contributions (section 7). ~~Hash round-trip test first~~ (done 2026-12-01); production hash fixtures still to capture.
 4. Displayed-layer resolver registry; remove NHAT's three resolution overrides.
 5. Move NHAT onto the unified layout with `:map :map/side-by-side`.
@@ -658,7 +660,7 @@ src/cljs/imas_seamap/
 ├── handlers/
 │   ├── registry.cljs         ✓ Feature-based handler registration with ordered override (section 5)
 │   └── merge.cljs            ✓ Pure merge logic (unit tested)
-├── boot.cljs                   Boot flow built from feature contributions (section 6)
+├── boot.cljc                 ✓ Boot flow, requests and urls from feature contributions (section 6)
 ├── persisted_state.cljs      ✓ encode-state / filter-state / parse-state (pure move 2026-12-01; contributions still to do, section 7)
 ├── state_paths.cljs          ✓ select-keys*, merge-in, independent-map-state helpers (dependency-free)
 ├── tas_marine_atlas/persisted_state.cljs        ✓
@@ -673,11 +675,13 @@ src/cljs/imas_seamap/
 test/cljs/imas_seamap/
 ├── config_test.cljs          ✓
 ├── handlers_merge_test.cljs  ✓
+├── boot_test.cljs            ✓
 ├── persisted_state_test.cljs ✓ hash round-trip per variant, allow-list and injection checks
 └── fixtures/production_hashes.cljs ✓ (empty: production hashes still to capture)
 
 scripts/
-└── handler-diff.clj          ✓ generated-vs-legacy handler comparison (run with shadow-cljs clj-eval)
+├── handler-diff.clj          ✓ generated-vs-legacy handler comparison (run with shadow-cljs clj-eval)
+└── boot-diff.clj             ✓ generated-vs-legacy boot flow / requests / urls comparison
 ```
 
 ## Files to Eventually Remove
@@ -685,8 +689,8 @@ scripts/
 After full migration:
 - `tas_marine_atlas/core.cljs`, `tas_marine_atlas/db.cljs`, most of `tas_marine_atlas/events.cljs` (`views.cljs` reduced to the data-in-region drawer 2026-10-19)
 - `seamap_antarctica/core.cljs`, `seamap_antarctica/db.cljs`, `seamap_antarctica/events.cljs` (`views.cljs` and `map/views.cljs` removed 2026-10-19)
-- `futuresofseafood/core.cljs`, `futuresofseafood/events.cljs` (`views.cljs` and `map/views.cljs` removed 2026-10-19)
-- `tmag_kiosk/core.cljs`, `tmag_kiosk/views.cljs`, `tmag_kiosk/events.cljs`, `tmag_kiosk/map/views.cljs`
+- `futuresofseafood/core.cljs` (`views.cljs`, `map/views.cljs` removed 2026-10-19; `events.cljs` removed 2026-12-01)
+- `tmag_kiosk/core.cljs`, `tmag_kiosk/views.cljs`, `tmag_kiosk/map/views.cljs` (`events.cljs` removed 2026-12-01)
 - `natural_hazards_atlas/core.cljs`, `natural_hazards_atlas/db.cljs`, the boot and persisted-state copies in `natural_hazards_atlas/events.cljs` and `natural_hazards_atlas/utils.cljs`, and (after Phase 6) `natural_hazards_atlas/map/views.cljs`. The current-view views, subs, and behavioural events stay as the `:feature/hazard-layers` module.
 - `dev/deployment_switcher.cljs` once a real deployment switch is a page reload with a different id
 
@@ -976,7 +980,7 @@ This approach means:
 2. ~~Add NHAT and kiosk configs to `deployments.cljs` and reconcile the TMA config with its code.~~ Done 2026-10-19, along with Antarctica and FoS reconciliation and the `all-features` set.
 3. ~~Add a shadow-cljs test build.~~ Done; `npx shadow-cljs compile test && node out/test.js`. The hash round-trip test (Testing Strategy) is still to write before Phase 4b touches persisted state.
 4. ~~Finish Phase 4 for Seamap Australia~~ (done 2026-10-19), then the kiosk.
-5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. ~~Hash round-trip test~~ done 2026-12-01. Next: capture production hash fixtures, then boot-flow contributions (section 6).
+5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. ~~Hash round-trip test~~ and ~~boot-flow contributions~~ done 2026-12-01. Next: capture production hash fixtures, then persisted-state contributions (section 7).
 
 ---
 

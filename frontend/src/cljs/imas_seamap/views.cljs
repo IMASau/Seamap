@@ -1489,6 +1489,7 @@
         ;; Configuration-driven layout (Phase 4)
         css-class          @(re-frame/subscribe [:branding/css-class])
         has-settings?      @(re-frame/subscribe [:feature/enabled? :feature/settings])
+        has-outage?        @(re-frame/subscribe [:feature/enabled? :feature/outage-message])
         has-layer-preview? @(re-frame/subscribe [:feature/enabled? :feature/layer-preview])]
     [:div#main-wrapper
      {:class (str css-class
@@ -1504,7 +1505,8 @@
      
      (into [helper-overlay] (or (:helper-overlay layout) default-helper-overlay))
      [welcome-dialogue]
-     [outage-message-dialogue]
+     (when has-outage?
+       [outage-message-dialogue])
      (when has-settings?
        [settings-overlay])
      [info-card]

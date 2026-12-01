@@ -11,7 +11,6 @@
             [day8.re-frame.http-fx]
             ["@blueprintjs/core" :as Blueprint]
             [imas-seamap.blueprint :refer [hotkeys-provider]]
-            [imas-seamap.tmag-kiosk.events :as tkevents]
             [imas-seamap.fx]
             [imas-seamap.handlers.registry :as registry]
             [imas-seamap.config.deployments :as deployments]
@@ -23,14 +22,9 @@
 
 
 (def deployment-handlers
-  "Handlers this deployment registers over the base and feature handlers.
-
-   Boot flow without state of knowledge, region reports or the welcome dialogue.
-   To become boot-flow contributions (proposal section 6)."
-  {:events
-   {:boot                                 [tkevents/boot (re-frame/inject-cofx :save-code) (re-frame/inject-cofx :hash-code) (re-frame/inject-cofx :local-storage/get [:seamap-app-state])]
-    :initialise-layers                    [tkevents/initialise-layers]
-    :re-boot                              [tkevents/re-boot]}})
+  "The kiosk has no deployment-specific handlers: its boot sequence comes from
+   imas-seamap.boot and its features, and it uses the base db."
+  nil)
 
 (def deployment-id :tmag-kiosk)
 ;; This deployment does not yet boot with its config (see the proposal's Phase 4):
