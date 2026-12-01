@@ -122,8 +122,7 @@
                  (independent-map-state-path :map-2 [:current-view :selected-time-period-id])
                  :legend-ids
                  :opacity-ids
-                 :autosave?
-                 :config]))
+                 :autosave?]))
 
 (defn parse-state [hash-str]
   (try

@@ -85,8 +85,7 @@
                  [:feature :leaflet-props]
                  :legend-ids
                  :opacity-ids
-                 :autosave?
-                 :config]))
+                 :autosave?]))
 
 (defn parse-state [hash-str]
   (try

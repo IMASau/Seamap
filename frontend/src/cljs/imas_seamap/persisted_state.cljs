@@ -129,8 +129,7 @@
                  [:dynamic-pills :states]
                  :legend-ids
                  :opacity-ids
-                 :autosave?
-                 :config]))
+                 :autosave?]))
 
 (defn parse-state [hash-str]
   (try

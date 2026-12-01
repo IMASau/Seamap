@@ -218,17 +218,18 @@
         (is (= [101] (get-in parsed [:map :active])) "allowed paths still come through")
         (is (false? (get-in parsed [:display :left-drawer])))))))
 
-(deftest config-is-allowed-but-never-written
-  ;; `:config` is on every variant's allow-list although encode-state never
-  ;; writes it. Nothing legitimate needs it, and :merge-state deep-merges the
-  ;; parsed state into app-db after :construct-urls has run, so a crafted hash
-  ;; can replace [:config :urls] and point API requests elsewhere. Pinned here so
-  ;; the fix (remove :config from the allow-list; proposal section 7) is a
-  ;; deliberate, tested change rather than an accident of the refactor.
+(deftest crafted-hash-cannot-replace-config
+  ;; `:config` was on the allow-list from a 2022 reset bugfix (ISA-297) although
+  ;; no encoder has ever written it. :merge-state deep-merges the parsed hash
+  ;; into app-db after :construct-urls has run, so a crafted URL could have
+  ;; replaced [:config :urls] and redirected API requests. Removed 2026-12-01;
+  ;; the URLs a deployment uses come only from the page's init arguments.
   (doseq [[variant {:keys [parse]}] variants
-          :let [parsed (parse (raw-hash {:config {:urls {:layer-url "http://evil.example/"}}}))]]
-    (is (= "http://evil.example/" (get-in parsed [:config :urls :layer-url]))
-        (str (name variant) ": :config currently passes the allow-list (known issue)"))))
+          :let [parsed (parse (raw-hash {:config {:urls {:layer-url "http://evil.example/"}}
+                                         :map {:zoom 3}}))]]
+    (testing (name variant)
+      (is (nil? (:config parsed)) ":config must not pass the allow-list")
+      (is (= 3 (get-in parsed [:map :zoom])) "the rest of the hash still parses"))))
 
 (deftest production-fixtures-still-parse
   (doseq [[deployment entries] fixtures/hashes
