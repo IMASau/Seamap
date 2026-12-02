@@ -16,7 +16,7 @@
             [imas-seamap.config.deployments :as deployments]
             [imas-seamap.reload :as reload]
             [imas-seamap.protocols]
-            [imas-seamap.tmag-kiosk.views :as views]
+            [imas-seamap.views :as views] ; Phase 4: the shared, config-driven layout
             [imas-seamap.config :as config]
             [imas-seamap.components :as components]))
 
@@ -27,15 +27,16 @@
   nil)
 
 (def deployment-id :tmag-kiosk)
-;; The kiosk boots with its config (features drive its handlers, boot requests and
-;; persisted state) but still renders its own layout; see the proposal's Phase 4.
 
 (defonce root (delay (createRoot (gdom/getElement "app"))))
 
 (defn mount-root []
   (re-frame/clear-subscription-cache!)
   (Blueprint/FocusStyleManager.onlyShowFocusOnTabs)
-  (js/document.body.classList.add "seamap" "tmag-kiosk")
+  ;; SCSS selects on body classes. Call .add per class: DOM methods need their
+  ;; `this`, so they can't be passed through `apply`.
+  (doseq [c (.split (:css-class (deployments/get-deployment deployment-id)) " ")]
+    (.add (.-classList js/document.body) c))
   (.render
    @root
    (r/as-element [hotkeys-provider

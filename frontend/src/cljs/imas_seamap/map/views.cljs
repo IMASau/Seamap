@@ -492,8 +492,29 @@
        :transitionTime 500
        :startOver true}}]))
 
+(def default-map-controls
+  "Leaflet controls on the map unless the deployment's [:layout :map-controls]
+   says otherwise. Entries are a keyword, or [keyword opts] to override options
+   such as :position."
+  [:coordinates :scale-factor :scale])
+
+(defn- map-control [entry]
+  (let [[k opts] (if (vector? entry) entry [entry {}])]
+    (case k
+      :coordinates  [leaflet/coordinates-control
+                     (merge {:decimals 2
+                             :labelTemplateLat "{y}"
+                             :labelTemplateLng "{x}"
+                             :useLatLngOrder   true
+                             :enableUserInput  false}
+                            opts)]
+      :scale-factor [leaflet/scale-factor-control (merge {:position "bottomright"} opts)]
+      :scale        [leaflet/scale-control (merge {:position "bottomright"} opts)]
+      (do (js/console.error "Unknown map control" (str k)) nil))))
+
 (defn map-component []
   (let [{:keys [center zoom bounds crs min-zoom max-zoom]} @(re-frame/subscribe [:map/props])
+        map-controls                                (or (:map-controls @(re-frame/subscribe [:layout/config])) default-map-controls)
         time-dimension?                             @(re-frame/subscribe [:feature/enabled? :feature/time-dimension])
         feature-info                                @(re-frame/subscribe [:map.feature/info])
         {:keys [query mouse-loc] :as transect-info} @(re-frame/subscribe [:transect/info])
@@ -536,14 +557,7 @@
      (when (:selecting? region-info)
        [draw-region-control])
     
-     [leaflet/coordinates-control
-      {:decimals 2
-       :labelTemplateLat "{y}"
-       :labelTemplateLng "{x}"
-       :useLatLngOrder   true
-       :enableUserInput  false}]
-     [leaflet/scale-factor-control {:position "bottomright"}]
-     [leaflet/scale-control {:position "bottomright"}]
+     (into [:<>] (map map-control map-controls))
 
      (when time-dimension?
        [time-dimension-slider])

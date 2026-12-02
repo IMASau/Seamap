@@ -502,10 +502,10 @@
 ;;; TMAG KIOSK
 ;;; =============================================================================
 
-;; Not yet consumed by tmag_kiosk/core.cljs. An unattended touchscreen at the
-;; Tasmanian Museum and Art Gallery: map plus a permanently open Featured Maps
-;; drawer, and nothing else. Reset sits top-right because the kiosk has no other
-;; way to clear search-added layers.
+;; An unattended touchscreen at the Tasmanian Museum and Art Gallery: map plus a
+;; permanently open Featured Maps drawer, and nothing else. Reset sits top-right
+;; because the kiosk has no other way to clear search-added layers. No mouse, so
+;; no coordinates readout.
 (def tmag-kiosk
   {:id           :tmag-kiosk
    :css-class    "seamap tmag-kiosk"
@@ -526,6 +526,8 @@
    :features    #{:feature/featured-maps}
 
    :layout      {:map            :map/single
+                 :map-controls   [[:scale-factor {:position "bottomleft"}]
+                                  [:scale        {:position "bottomleft"}]]
                  :left-drawer    {:collapsible? false   ; always open: no close button, no menu control
                                   :tabs         nil     ; a single panel, no tab strip
                                   :component    :drawer/featured-maps}
@@ -535,7 +537,8 @@
                  :map-overlays   []
                  :controls       {:top-left  [:control/zoom [:control/omnisearch]]
                                   :top-right [[:control/reset]]}
-                 :hotkeys        [:zoom :pan :search :reset]}
+                 :hotkeys        [:zoom-in :zoom-out :pan-up :pan-down :pan-left :pan-right :search :reset]
+                 :helper-overlay []}
 
    :initial-state
    {:display {:welcome-overlay false

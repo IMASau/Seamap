@@ -304,6 +304,7 @@ Usage in components (no more `tma?` parameter):
 | Slot | Config key | Status | Notes |
 |------|------------|--------|-------|
 | Map | `:layout :map` | Implemented | `:map/single` (default, the shared map) or `:map/side-by-side` (registered by NHAT's map namespace). See *The map slot* below. |
+| Map controls | `:layout :map-controls` | Implemented | Leaflet controls on the shared map: `:coordinates`, `:scale-factor`, `:scale`, each as a keyword or `[keyword opts]`; nil means all three bottom-right. The kiosk drops coordinates and keeps the scale widgets bottom-left. |
 | Left drawer | `:layout :left-drawer` | Implemented (`left-drawer`) | `:collapsible?`, `:close-button?`; ordered `:tabs` as `:tab/*` registry keys or inline tab maps (`:id :title :tooltip :component :class`); or `:tabs nil` with a single `:component`; `:footer` components below the tabs. The `:catalogue` sub-tab config was not needed (NHAT's catalogue is a registered component). |
 | Right drawer | `:layout :right-drawer` | Implemented (`right-drawer-slot`) | Map of sidebar type to registry key; the component receives the sidebar map. The `right-drawer` multimethod remains for unmigrated deployments. |
 | Footer | `:layout :footer` | Implemented | Below the map (transect plot). |
@@ -591,7 +592,7 @@ Still hard-coded despite having a subscription: the welcome dialogue (title, bod
 ### Phase 4: Unify Layouts (Medium Risk) — in progress
 
 1. ~~Finish the Seamap Australia layout: left drawer tabs, controls, right drawer, floating pills, and map overlays all from `:layout`.~~ Done 2026-10-19. Remaining for Australia: `:omnisearch` and `:hotkeys` slots, the drawer `:footer`, and the catalogue sub-tab config (all needed first by NHAT or the kiosk).
-2. Add the kiosk config and migrate the kiosk next. It is the smallest deployment and exercises the two drawer modes the Australia layout does not: `:tabs nil` and `:collapsible? false`. Decide whether `tmag-kiosk.html` stays separate or becomes an Ansible variant of `index.html`.
+2. ~~Add the kiosk config and migrate the kiosk.~~ Done 2026-12-02: the kiosk renders through the shared layout (`:tabs nil` with a single component, `:collapsible? false`, reset top-right) and its `views.cljs` and `map/views.cljs` are deleted. The shared map gained a `:map-controls` slot (coordinates, scale factor, scale; each optionally with Leaflet options) so the kiosk keeps its two scale widgets bottom-left and no coordinates readout. Two kiosk defects fixed on the way: the omnisearch control now opens an omnibar (the kiosk layout had the omnibar commented out), and its hotkey ids were placeholders. **Every deployment now renders through one `layout-app`.** Still to decide: `tmag-kiosk.html` is untracked; commit it or make it an Ansible variant of `index.html`.
 3. ~~Migrate Futures of Seafood~~ (done 2026-10-19: FoS boots with its config, mounts the shared `layout-app` and shared `map-component`, and its `views.cljs` and `map/views.cljs` are deleted; the welcome dialogue is now config-driven and the Leaflet time slider sits in the shared map behind `:feature/time-dimension`), ~~then TMA~~ (done 2026-10-19: TMA boots with its config on the shared layout; its `views.cljs` keeps only the data-in-region drawer, registered as `:data-in-region/panel`; the shared layout gained `:close-button?` on the drawer, a `:control/zoom-basic` variant, a feature-gated viewport-only toggle, and config-driven hotkeys and helper text), ~~then Antarctica~~ (done 2026-10-19: boots with its config on the shared layout and shared map; `:min-zoom`/`:max-zoom` now flow from config through the db into the map; its `views.cljs` and `map/views.cljs` are deleted). All four original deployments now share one layout; NHAT and the kiosk remain.
 4. Move the side-by-side-views floating pill, currently copied into three `views.cljs` files, into the shared pill slot.
 5. ~~**NHAT: consume config only.**~~ Superseded: with Phase 4b done, NHAT moved onto the unified layout on 2026-12-02 (see Phase 4b item 5).
@@ -694,7 +695,7 @@ After full migration:
 - `tas_marine_atlas/core.cljs`, `tas_marine_atlas/db.cljs`, `tas_marine_atlas/utils.cljs` (now only `ajax-loaded-info`); `events.cljs` keeps only the data-in-region and welcome handlers (`views.cljs` reduced to the data-in-region drawer 2026-10-19)
 - `seamap_antarctica/core.cljs`, `seamap_antarctica/db.cljs`, `seamap_antarctica/events.cljs` (`views.cljs` and `map/views.cljs` removed 2026-10-19)
 - `futuresofseafood/core.cljs` (`views.cljs`, `map/views.cljs` removed 2026-10-19; `events.cljs` removed 2026-12-01)
-- `tmag_kiosk/core.cljs`, `tmag_kiosk/views.cljs`, `tmag_kiosk/map/views.cljs` (`events.cljs` removed 2026-12-01)
+- `tmag_kiosk/core.cljs` (`events.cljs` removed 2026-12-01; `views.cljs` and `map/views.cljs` removed 2026-12-02)
 - `natural_hazards_atlas/core.cljs`, `natural_hazards_atlas/db.cljs`, the boot and persisted-state copies in `natural_hazards_atlas/events.cljs` and `natural_hazards_atlas/utils.cljs`, and (after Phase 6) `natural_hazards_atlas/map/views.cljs`. The current-view views, subs, and behavioural events stay as the `:feature/hazard-layers` module.
 - `dev/deployment_switcher.cljs` once a real deployment switch is a page reload with a different id
 
@@ -984,7 +985,7 @@ This approach means:
 2. ~~Add NHAT and kiosk configs to `deployments.cljs` and reconcile the TMA config with its code.~~ Done 2026-10-19, along with Antarctica and FoS reconciliation and the `all-features` set.
 3. ~~Add a shadow-cljs test build.~~ Done; `npx shadow-cljs compile test && node out/test.js`. The hash round-trip test (Testing Strategy) is still to write before Phase 4b touches persisted state.
 4. ~~Finish Phase 4 for Seamap Australia~~ (done 2026-10-19), then the kiosk.
-5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. ~~Hash round-trip test~~ and ~~boot-flow contributions~~ done 2026-12-01; ~~persisted-state contributions~~ done 2026-12-02. ~~Displayed-layer resolver~~ and ~~NHAT onto the unified layout~~ done 2026-12-02. Phase 4b is complete. Next: the kiosk (Phase 4 item 2), then Phase 5.
+5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. ~~Hash round-trip test~~ and ~~boot-flow contributions~~ done 2026-12-01; ~~persisted-state contributions~~ done 2026-12-02. ~~Displayed-layer resolver~~, ~~NHAT onto the unified layout~~ and ~~the kiosk~~ done 2026-12-02. Phases 4 and 4b are complete: one `layout-app` for all six deployments. Next: Phase 5.
 
 ---
 
