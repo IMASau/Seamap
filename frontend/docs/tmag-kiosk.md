@@ -374,6 +374,15 @@ ring would have held up landings.
 It's redone for new stories or revisions after a refresh.
 `imas_seamap.tmag_kiosk.core.warm_up_status()` shows progress in the console.
 
+Steps 2–4 wait for every save state to be in or to have failed. One that fails (a mistyped
+shortcode gets a 500 from the API; a valid one with no save state, an empty answer) doesn't hold
+the rest up: it's left out (the flights to and from its step, its place in the tour), and a
+visitor at its step sees the step's copy and media over the map as it was. It's asked for again
+at each stories refresh, and if it arrives, its stories are warmed up again.
+`warm_up_status()` lists failed ones (`failedSaveStates`: shortcode, story, step, and whether
+it's the step's or a bookmark's), so a typo can be found from the console. Before this, one bad
+shortcode stopped steps 2–4 for every story.
+
 **Console diagnostics** (release build too): `imas_seamap.tmag_kiosk.flight.stats()` (the last
 flight's frames and timings), `imas_seamap.tmag_kiosk.bitmaps.stats()` (decoded tiles and
 memory), `imas_seamap.tmag_kiosk.tile_cache.stats()`.

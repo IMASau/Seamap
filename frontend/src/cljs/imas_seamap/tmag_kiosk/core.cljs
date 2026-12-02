@@ -387,10 +387,18 @@
   "How far the warm-up has got, for checking from the console:
   `imas_seamap.tmag_kiosk.core.warm_up_status()`."
   []
-  (let [{:keys [stories save-states tour toured prefetched attract?]} (:kiosk @re-frame.db/app-db)]
+  (let [{:keys [stories save-states save-states-failed tour toured prefetched attract?]} (:kiosk @re-frame.db/app-db)]
     (clj->js {:stories     (count stories)
               :steps       (count (distinct (keep :shortcode (mapcat :steps stories))))
               :saveStates  (count save-states)
+              ;; Shortcodes whose save states couldn't be loaded, with where
+              ;; they're used (eg a mistyped shortcode)
+              :failedSaveStates
+              (vec (for [{:keys [title steps]} stories
+                         [i {:keys [shortcode bookmarks]}] (map-indexed vector steps)
+                         [code kind] (cons [shortcode "step"] (map vector bookmarks (repeat "bookmark")))
+                         :when (contains? save-states-failed code)]
+                     {:shortcode code :story title :step (inc i) :as kind}))
               :prefetched  (count prefetched)
               :toured      (count toured)
               :touring     (count tour)

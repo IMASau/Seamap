@@ -461,9 +461,12 @@
 (defn stories-loaded
   "Takes in loaded stories, unless one is open (then they wait for the reset).
   If they change the story list's width (`one-column?`), the map moves at once
-  to the home view for it, unless the tour has it."
+  to the home view for it, unless the tour has it. Save states that failed are
+  asked for again by the warm-up."
   [{:keys [db]} [_ response]]
-  (let [stories  (->> response (map response->story) (filter (comp seq :steps)) vec)
+  (let [db       (update-in db [:kiosk :save-states-requested]
+                            #(reduce disj (set %) (get-in db [:kiosk :save-states-failed])))
+        stories  (->> response (map response->story) (filter (comp seq :steps)) vec)
         browsing (not (get-in db [:kiosk :story-id]))
         resized? (and browsing
                       (not (get-in db [:kiosk :tour]))
@@ -512,29 +515,46 @@
 (defn- all-bookmarks [db]
   (->> (get-in db [:kiosk :stories]) (mapcat :steps) (mapcat :bookmarks) distinct))
 
+;; A save state that can't be loaded (eg a mistyped shortcode, which the API
+;; answers with an error, or one with no save state, answered with nothing) is
+;; kept in `:save-states-failed`, and doesn't hold up the warm-up: everything
+;; else is warmed up without it. A visitor at its step sees the step's copy
+;; and media over the map as it was. It's asked for again at each stories
+;; refresh (`stories-loaded`), in case the network was at fault; until then it
+;; isn't asked for, and if it arrives, its story is warmed up again
+;; (`save-state-loaded`).
+
+(defn- pending-shortcodes
+  "Shortcodes whose save states are neither in nor failed."
+  [db]
+  (let [{:keys [save-states save-states-failed]} (:kiosk db)]
+    (remove #(or (get save-states %) (contains? save-states-failed %)) (all-shortcodes db))))
+
 (defn- story-flights
   "Every flight of a story, into it from home first: then between its steps,
   and home from each; then to each step's bookmarks, and from each back to its
-  step and on to the next."
+  step and on to the next. Leaves out flights to or from a step (or bookmark)
+  without a view, eg one whose save state failed."
   [db {:keys [steps]}]
   (let [home    (home-target db)
         targets (mapv #(step-target db (:shortcode %)) steps)
         marks   (mapv (fn [{:keys [bookmarks]}] (keep #(step-target db %) bookmarks)) steps)]
-    (when (every? some? targets)
-      (concat [{:from home :to (first targets)}]
-              (for [[a b] (partition 2 1 targets)] {:from a :to b})
-              (for [t (rest targets)] {:from t :to home})
-              (for [[i t] (map-indexed vector targets)
-                    m      (get marks i)
-                    flight (concat [{:from t :to m} {:from m :to t}]
-                                   (when-let [next-t (get targets (inc i))] [{:from m :to next-t}]))]
-                flight)))))
+    (->> (concat [{:from home :to (first targets)}]
+                 (for [[a b] (partition 2 1 targets)] {:from a :to b})
+                 (for [t (rest targets)] {:from t :to home})
+                 (for [[i t] (map-indexed vector targets)
+                       m      (get marks i)
+                       flight (concat [{:from t :to m} {:from m :to t}]
+                                      (when-let [next-t (get targets (inc i))] [{:from m :to next-t}]))]
+                   flight))
+         (filter #(and (:from %) (:to %)))
+         seq)))
 
 (defn warm-up [{:keys [db]} _]
   (let [kiosk     (:kiosk db)
         uncached  (remove #(get-in kiosk [:save-states %]) (all-shortcodes db))
         to-fetch  (remove (set (:save-states-requested kiosk)) uncached)
-        all-in?   (and (ready? db) (empty? uncached))
+        all-in?   (and (ready? db) (empty? (pending-shortcodes db)))
         revision  (juxt :id :revision)
         unfetched (when all-in? (remove #(contains? (:prefetched kiosk) (revision %)) (:stories kiosk)))
         flights   (keep #(story-flights db %) unfetched)
@@ -567,8 +587,9 @@
   "Starts the tour of the steps not yet visited, if the attract screen is up
   to hide it."
   [{:keys [db]} _]
-  (let [{:keys [attract? tour toured]} (:kiosk db)
-        pending (remove (set toured) (all-shortcodes db))]
+  (let [{:keys [attract? tour toured save-states]} (:kiosk db)
+        ;; Not those whose save states failed: they're toured if they arrive.
+        pending (->> (all-shortcodes db) (remove (set toured)) (filter #(get save-states %)))]
     (when (and attract? (not tour) (seq pending) (ready? db))
       {:db                    (assoc-in db [:kiosk :tour] (vec pending))
        :kiosk/suspend-flights true
@@ -1054,31 +1075,48 @@
                 :on-success      [:kiosk.save-state/loaded shortcode]
                 :on-failure      [:kiosk.save-state/load-failed shortcode]}})
 
-(defn save-state-loaded [{:keys [db]} [_ shortcode response]]
-  (if-let [hashstate (:hashstate (first response))]
-    (let [db (assoc-in db [:kiosk :save-states shortcode] hashstate)]
-      (cond
-        ;; On the intro card, prepare the flight into the story (the map stays
-        ;; home until Begin).
-        (and (= shortcode (current-shortcode db)) (get-in db [:kiosk :intro?]))
-        (cond-> {:db db}
-          (prepare-flights db) (assoc :kiosk/prepare-flights (prepare-flights db)))
-        ;; A bookmark tapped before its save state was in.
-        (and (= shortcode (get-in db [:kiosk :bookmark :shortcode]))
-             (not (get-in db [:kiosk :bookmark :landed?])))
-        {:db db :dispatch [:kiosk.bookmark/go shortcode]}
-        ;; Only move the map if the visitor is still on the step that asked.
-        (= shortcode (current-shortcode db))
-        {:db db :dispatch [:kiosk.step/apply-view]}
-        ;; The last of them: on with the warm-up.
-        (every? #(get-in db [:kiosk :save-states %]) (all-shortcodes db))
-        {:db db :dispatch [:kiosk/warm-up]}
-        :else
-        {:db db}))
-    (do (js/console.error "No save state for shortcode" shortcode)
-        {})))
+(declare save-state-load-failed)
 
-(defn save-state-load-failed [{:keys [db]} [_ shortcode response]]
+(defn save-state-loaded
+  "Keeps a save state. One that had failed (see `pending-shortcodes`) has its
+  stories warmed up again, with it. The last to arrive, or fail, sets the
+  warm-up going."
+  [{:keys [db] :as cofx} [_ shortcode response]]
+  (if-let [hashstate (:hashstate (first response))]
+    (let [late?     (contains? (get-in db [:kiosk :save-states-failed]) shortcode)
+          revisions (->> (get-in db [:kiosk :stories])
+                         (filter #(some #{shortcode} (story-shortcodes %)))
+                         (map (juxt :id :revision)))
+          db        (cond-> (-> db
+                                (assoc-in [:kiosk :save-states shortcode] hashstate)
+                                (update-in [:kiosk :save-states-failed] disj shortcode))
+                      late? (update-in [:kiosk :prefetched] #(reduce disj (set %) revisions)))]
+      (cond-> (cond
+                ;; On the intro card, prepare the flight into the story (the
+                ;; map stays home until Begin).
+                (and (= shortcode (current-shortcode db)) (get-in db [:kiosk :intro?]))
+                (cond-> {:db db}
+                  (prepare-flights db) (assoc :kiosk/prepare-flights (prepare-flights db)))
+                ;; A bookmark tapped before its save state was in.
+                (and (= shortcode (get-in db [:kiosk :bookmark :shortcode]))
+                     (not (get-in db [:kiosk :bookmark :landed?])))
+                {:db db :dispatch [:kiosk.bookmark/go shortcode]}
+                ;; Only move the map if the visitor is still on the step that asked.
+                (= shortcode (current-shortcode db))
+                {:db db :dispatch [:kiosk.step/apply-view]}
+                :else
+                {:db db})
+        ;; The last of them, or a late one: on with the warm-up.
+        (or late? (empty? (pending-shortcodes db)))
+        (update :dispatch-n (fnil conj []) [:kiosk/warm-up])))
+    (save-state-load-failed cofx [nil shortcode "No save state for shortcode"])))
+
+(defn save-state-load-failed
+  "Records a save state that couldn't be loaded (see `pending-shortcodes`); it
+  stays requested until the next stories refresh."
+  [{:keys [db]} [_ shortcode response]]
   (js/console.error "Could not load save state" shortcode response)
-  ;; Asked for again at the next warm-up.
-  {:db (update-in db [:kiosk :save-states-requested] disj shortcode)})
+  (let [db (update-in db [:kiosk :save-states-failed] (fnil conj #{}) shortcode)]
+    (cond-> {:db db}
+      ;; The last of them: on with the warm-up, without it.
+      (empty? (pending-shortcodes db)) (assoc :dispatch [:kiosk/warm-up]))))
