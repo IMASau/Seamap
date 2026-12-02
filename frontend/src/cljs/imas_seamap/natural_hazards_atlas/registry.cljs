@@ -67,6 +67,7 @@
     :current-view/no-data?                [nhasubs/current-view-no-data?-signals nhasubs/current-view-no-data?]
     :map.layers.hazard-layers/units       [:<- [:map.layers/hazard-layers] nhasubs/hazard-layers-units]
     :map.layers/supporting-layers         [:<- [:map/layers] nhasubs/supporting-layers]
+    :map.layers/omnisearch-layers         [:<- [:map/layers] nhasubs/omnisearch-layers]
     :map.layers/filtered-hazard-layers    [:<- [:map/layers] :<- [:map.layers/hazard-layers] nhasubs/filtered-hazard-layers]
     :map.layers/filtered-supporting-layers [:<- [:map/layers] :<- [:map.layers/supporting-layers] nhasubs/filtered-supporting-layers]
 

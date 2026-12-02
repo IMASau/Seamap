@@ -17,7 +17,8 @@
             [imas-seamap.config.deployments :as deployments]
             [imas-seamap.reload :as reload]
             [imas-seamap.protocols]
-            [imas-seamap.natural-hazards-atlas.views :as views]
+            [imas-seamap.natural-hazards-atlas.views] ; registers the NHAT components
+            [imas-seamap.views :as views] ; Phase 4b: the shared, config-driven layout
             [imas-seamap.config :as config]
             [imas-seamap.components :as components]))
 
@@ -38,7 +39,10 @@
 (defn mount-root []
   (re-frame/clear-subscription-cache!)
   (Blueprint/FocusStyleManager.onlyShowFocusOnTabs)
-  (js/document.body.classList.add "natural-hazards-atlas")
+  ;; SCSS selects on body classes. Call .add per class: DOM methods need their
+  ;; `this`, so they can't be passed through `apply`.
+  (doseq [c (.split (:css-class (deployments/get-deployment deployment-id)) " ")]
+    (.add (.-classList js/document.body) c))
   (.render
    @root
    (r/as-element [hotkeys-provider

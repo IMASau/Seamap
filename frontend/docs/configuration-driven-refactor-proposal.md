@@ -303,15 +303,15 @@ Usage in components (no more `tma?` parameter):
 
 | Slot | Config key | Status | Notes |
 |------|------------|--------|-------|
-| Map | `:layout :map` | Proposed | `:map/single` (default) or `:map/side-by-side`. See *The map slot* below. |
-| Left drawer | `:layout :left-drawer` | Implemented (`left-drawer`) | `:collapsible?`; ordered `:tabs` as `:tab/*` registry keys or inline tab maps (`:id :title :tooltip :component`); or `:tabs nil` with a single `:component`. The `:catalogue` sub-tab config and drawer `:footer` are not read yet. |
+| Map | `:layout :map` | Implemented | `:map/single` (default, the shared map) or `:map/side-by-side` (registered by NHAT's map namespace). See *The map slot* below. |
+| Left drawer | `:layout :left-drawer` | Implemented (`left-drawer`) | `:collapsible?`, `:close-button?`; ordered `:tabs` as `:tab/*` registry keys or inline tab maps (`:id :title :tooltip :component :class`); or `:tabs nil` with a single `:component`; `:footer` components below the tabs. The `:catalogue` sub-tab config was not needed (NHAT's catalogue is a registered component). |
 | Right drawer | `:layout :right-drawer` | Implemented (`right-drawer-slot`) | Map of sidebar type to registry key; the component receives the sidebar map. The `right-drawer` multimethod remains for unmigrated deployments. |
 | Footer | `:layout :footer` | Implemented | Below the map (transect plot). |
 | Floating pills | `:layout :floating-pills` | Implemented (`floating-pills-slot`) | Each pill is self-contained and decides its own visibility, so the container needs no SOK subscriptions. The side-by-side-views pill is still copied into three deployment `views.cljs` files. |
 | Map overlays | `:layout :map-overlays` | Implemented | Components over the map that are not Leaflet controls: `:overlay/pinned-legends`; NHAT's hazard legend and no-data warning to come. |
 | Controls | `:layout :controls` | Implemented (`controls-slot`) | Keyed by Leaflet corner; a nested vector is a `control-block`. Each control is its own registered component. |
-| Omnisearch | `:layout :omnisearch` | Proposed | Optional `:layers-sub` restricting the searchable layers (NHAT searches hazard layers only). |
-| Hotkeys | `:layout :hotkeys` | Implemented (`build-hotkeys`) | Ordered hotkey ids from `hotkey-definitions`, or `{:id :label}` maps to relabel one; nil means the Seamap Australia set. NHAT's numpad zoom and bare `=` are not yet definitions. |
+| Omnisearch | `:layout :omnisearch` | Implemented | Optional `:layers-sub` restricting the searchable layers (NHAT searches hazard layers only). |
+| Hotkeys | `:layout :hotkeys` | Implemented (`build-hotkeys`) | Ordered hotkey ids from `hotkey-definitions`, or `{:id :label}` maps to relabel one; nil means the Seamap Australia set. Definitions may be `:hidden` from the shortcuts dialog, or be document listeners for keys Blueprint cannot express (NHAT's numpad `+`). |
 | Helper overlay | `:layout :helper-overlay` | Implemented | Optional full list of help-overlay annotations; nil means the Seamap Australia list. A stop-gap: the proposal's intent is for each control to carry its own help text, with per-deployment wording coming from labels. |
 
 ```clojure
@@ -594,7 +594,7 @@ Still hard-coded despite having a subscription: the welcome dialogue (title, bod
 2. Add the kiosk config and migrate the kiosk next. It is the smallest deployment and exercises the two drawer modes the Australia layout does not: `:tabs nil` and `:collapsible? false`. Decide whether `tmag-kiosk.html` stays separate or becomes an Ansible variant of `index.html`.
 3. ~~Migrate Futures of Seafood~~ (done 2026-10-19: FoS boots with its config, mounts the shared `layout-app` and shared `map-component`, and its `views.cljs` and `map/views.cljs` are deleted; the welcome dialogue is now config-driven and the Leaflet time slider sits in the shared map behind `:feature/time-dimension`), ~~then TMA~~ (done 2026-10-19: TMA boots with its config on the shared layout; its `views.cljs` keeps only the data-in-region drawer, registered as `:data-in-region/panel`; the shared layout gained `:close-button?` on the drawer, a `:control/zoom-basic` variant, a feature-gated viewport-only toggle, and config-driven hotkeys and helper text), ~~then Antarctica~~ (done 2026-10-19: boots with its config on the shared layout and shared map; `:min-zoom`/`:max-zoom` now flow from config through the db into the map; its `views.cljs` and `map/views.cljs` are deleted). All four original deployments now share one layout; NHAT and the kiosk remain.
 4. Move the side-by-side-views floating pill, currently copied into three `views.cljs` files, into the shared pill slot.
-5. **NHAT: consume config only.** Give NHAT a config so branding, features, and labels work, and register its bespoke components in the registry, but keep its own `layout-app` and `map-component` until Phase 4b is done. Moving NHAT onto the unified layout before the handler and boot extension points exist would mean re-creating its overrides inside core.
+5. ~~**NHAT: consume config only.**~~ Superseded: with Phase 4b done, NHAT moved onto the unified layout on 2026-12-02 (see Phase 4b item 5).
 
 ### Phase 4b: Handler, Boot, and Persisted-State Extension Points (Medium Risk) — new
 
@@ -602,7 +602,7 @@ Still hard-coded despite having a subscription: the welcome dialogue (title, bod
 2. ~~Boot flow from contributions (section 6).~~ Done 2026-12-01; `scripts/boot-diff.clj`.
 3. ~~Persisted-state contributions (section 7).~~ Done 2026-12-02; production hash fixtures still worth capturing as an extra guard.
 4. ~~Displayed-layer resolver registry.~~ Done 2026-12-02; NHAT's lookup override removed, its download and feature-info overrides reduced to call the shared resolution.
-5. Move NHAT onto the unified layout with `:map :map/side-by-side`.
+5. ~~Move NHAT onto the unified layout with `:map :map/side-by-side`.~~ Done 2026-12-02. NHAT's `layout-app`, `left-drawer`, control bar, floating pills, welcome dialogue, omnibar wrapper and hotkeys are deleted; its `views.cljs` keeps the current-view controls, the hazards catalogue tab, the on-map hazard legend and the how-to banner, each registered under `:nhat/*`, and its `map/views.cljs` registers `:map/side-by-side`. To support it the shared layout gained: a `:map` slot (`:map/single` default), a drawer `:footer`, an `:omnisearch :layers-sub`, hotkey definitions with `:hidden` combos and document-listener keys (NHAT's bare `=` and numpad `+`), a `:dont-show-again?` welcome option, and three control variants (`:control/menu-chevron`, `:control/autosave`, `:control/region-basic`, the last being region selection without the downloadable-layer gating). The catalogue sub-tab config sketched in section 1 was not needed: NHAT's catalogue tab is registered as a component. NHAT still has its own `map-component` (Phase 6) and keeps `boot`/`re-boot` wrappers for its db plus the behavioural overrides listed in section 5.
 
 ### Phase 5: Consolidate Entry Points (Higher Risk)
 
@@ -984,7 +984,7 @@ This approach means:
 2. ~~Add NHAT and kiosk configs to `deployments.cljs` and reconcile the TMA config with its code.~~ Done 2026-10-19, along with Antarctica and FoS reconciliation and the `all-features` set.
 3. ~~Add a shadow-cljs test build.~~ Done; `npx shadow-cljs compile test && node out/test.js`. The hash round-trip test (Testing Strategy) is still to write before Phase 4b touches persisted state.
 4. ~~Finish Phase 4 for Seamap Australia~~ (done 2026-10-19), then the kiosk.
-5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. ~~Hash round-trip test~~ and ~~boot-flow contributions~~ done 2026-12-01; ~~persisted-state contributions~~ done 2026-12-02. ~~Displayed-layer resolver~~ done 2026-12-02. Next: NHAT onto the unified layout (Phase 4b step 5), or the kiosk.
+5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. ~~Hash round-trip test~~ and ~~boot-flow contributions~~ done 2026-12-01; ~~persisted-state contributions~~ done 2026-12-02. ~~Displayed-layer resolver~~ and ~~NHAT onto the unified layout~~ done 2026-12-02. Phase 4b is complete. Next: the kiosk (Phase 4 item 2), then Phase 5.
 
 ---
 

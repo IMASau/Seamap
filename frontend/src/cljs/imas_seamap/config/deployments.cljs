@@ -382,10 +382,6 @@
 ;;; NATURAL HAZARDS ATLAS
 ;;; =============================================================================
 
-;; Not yet consumed by natural_hazards_atlas/core.cljs, which still boots without a
-;; deployment config. Documents the deployment's current behaviour; see the
-;; proposal's sections 5 to 7 for the boot-flow and persisted-state contributions
-;; that are deliberately not expressed here yet.
 (def natural-hazards-atlas
   {:id           :natural-hazards-atlas
    :css-class    "natural-hazards-atlas"
@@ -396,7 +392,7 @@
                   :alt    "Natural Hazards Atlas"}
     :url         :url-base/wordpress               ; resolved at runtime
     :title       "Natural Hazards Atlas"
-    :welcome     {:title            "Welcome to the Natural Hazards Atlas"
+    :welcome     {:title            [:<> "Welcome to the" [:br] "Natural Hazards Atlas"]
                   :content          :welcome/natural-hazards-atlas
                   :dont-show-again? true
                   :button-text      "Get Started"}
@@ -426,29 +422,58 @@
                   :feature/outage-message}
 
    :layout      {:map            :map/side-by-side
-                 :left-drawer    {:tabs   [:catalogue :active-layers :nhat/current-view]
-                                  :catalogue {:default-tab "hazards"
-                                              :tabs [{:id         "hazards"
-                                                      :title      "Hazards"
-                                                      :layers-sub [:map.layers/filtered-hazard-layers]
-                                                      :ordering   [:category :data_classification]}
-                                                     {:id         "supporting-layers"
-                                                      :title      "Supporting Layers"
-                                                      :layers-sub [:map.layers/filtered-supporting-layers]
-                                                      :ordering   [:data_classification]
-                                                      :requires   :feature/supporting-layers}]}
-                                  :footer [:nhat/how-to-use-banner]}
+                 :left-drawer    {:tabs          [{:id "catalogue" :class "catalogue" :title "Catalogue"
+                                                   :tooltip "All available map layers" :component :nhat/catalogue}
+                                                  :active-layers
+                                                  {:id "current-view" :title "View Settings"
+                                                   :tooltip "Configure the map layers" :component :nhat/current-view}]
+                                  :close-button? false ; the menu control toggles the drawer
+                                  :footer        [:nhat/how-to-use-banner]}
                  :right-drawer   {:dynamic-pill :dynamic-pill/drawer}
                  :footer         []
                  :floating-pills [:pill/side-by-side-views]
-                 :map-overlays   [:nhat/hazard-layer-legend :nhat/no-data-warning]
-                 :controls       {:top-left  [:control/menu :control/autosave :control/zoom
-                                              [:control/print :control/omnisearch :control/region
+                 :map-overlays   [:nhat/hazard-layer-legend]
+                 :controls       {:top-left  [:control/menu-chevron :control/autosave :control/zoom
+                                              [:control/print :control/omnisearch :control/region-basic
                                                :control/share :control/reset]
                                               [:control/shortcuts :control/help]]
                                   :top-right [:control/layers]}
-                 :omnisearch     {:layers-sub [:map.layers/hazard-layers]}
-                 :hotkeys        [:zoom :zoom-numpad :pan :drawer :region :search :reset :share :help]}
+                 ;; Only hazard layers are searchable while supporting layers are hidden
+                 :omnisearch     {:layers-sub [:map.layers/omnisearch-layers]}
+                 ;; No transect; "=" and numpad + also zoom in
+                 :hotkeys        [:zoom-in :zoom-in-equals :zoom-in-numpad :zoom-out
+                                  :pan-up :pan-down :pan-left :pan-right
+                                  :drawer :region :cancel :search :reset :share :help]
+                 ;; TODO: Update helper-overlay for new Seamap version (or remove?)
+                 :helper-overlay [{:selector       ".SelectionListItem:first-child .layer-card .layer-header"
+                                   :helperPosition "bottom"
+                                   :helperText     "Toggle layer visibility, view info and metadata, show legend, adjust transparency, choose from download options (habitat data)"
+                                   :padding        0}
+                                  {:selector       ".leaflet-control-layers-toggle"
+                                   :helperText     "Select from available basemaps"
+                                   :helperPosition "left"}
+                                  {:id "layer-search" :helperText "Freetext search for a specific layer by name or keywords" :helperPosition "top"}
+                                  {:id "menu-button" :helperText "Expand/collapse menu sidebar"}
+                                  {:id "autosave-button" :helperText "Toggle autosave for the application"}
+                                  {:id "zoom-in-control" :helperText "Zoom in"}
+                                  {:id "zoom-out-control" :helperText "Zoom out"}
+                                  {:id "print-control" :helperText "Export current map view as an image"}
+                                  {:id "omnisearch-control" :helperText "Search all available layers in catalogue"}
+                                  {:id "select-control" :helperText "Select a region for download (habitat data)"}
+                                  {:id "share-control" :helperText "Create a shareable URL for current map view"}
+                                  {:id "reset-control" :helperText "Reset the application back to its initial state"}
+                                  {:id "shortcuts-control" :helperText "View keyboard shortcuts"}
+                                  {:id "overlay-control" :helperText "You are here!"}
+                                  {:selector       ".bp3-tab-panel.catalogue>.bp3-tabs>.bp3-tab-list"
+                                   :helperText     "Hazard Layers"
+                                   :helperPosition "bottom"
+                                   :padding        0}
+                                  {:id             "current-view-analysis"
+                                   :helperText     "Select a scientific model, scenario, and season to analyze the hazard data under"
+                                   :helperPosition "bottom"}
+                                  {:id             "time-control"
+                                   :helperText     "Control the time period for hazard data analysis"
+                                   :helperPosition "bottom"}]}
 
    :initial-state
    {:display      {:welcome-overlay false

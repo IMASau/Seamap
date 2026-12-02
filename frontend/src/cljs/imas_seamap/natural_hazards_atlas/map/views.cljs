@@ -7,6 +7,7 @@
             [imas-seamap.map.utils :refer [bounds->geojson map->bounds] :as map-utils]
             [imas-seamap.map.views :as map-views]
             [imas-seamap.interop.leaflet :as leaflet]
+            [imas-seamap.config.components :as components-registry]
             ["react-leaflet"]
             ["esri-leaflet-renderers"]))
 
@@ -187,3 +188,6 @@
                 :startOver true}}])
 
            [map-views/popup feature-info-2]]]]))))
+
+;; Two synchronised maps with a divider, selectable as a deployment's :layout :map.
+(components-registry/register-components! {:map/side-by-side map-component})

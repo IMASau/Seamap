@@ -156,6 +156,12 @@
          (assoc m layer (get-hazard-layer-units layer)))
        {} hazard-layers))))
 
+(defn omnisearch-layers
+  "Layers offered by the search-all-layers omnibar: hazard layers only, while the
+   supporting layers are hidden from the catalogue."
+  [{:keys [sorted-layers]} _]
+  (filterv :hazardlayer sorted-layers))
+
 (defn supporting-layers
   "List of currently available supporting layers, with metadata for display in the
    UI."

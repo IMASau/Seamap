@@ -6,7 +6,7 @@
             [re-frame.core :as re-frame]
             [reagent.core :as reagent]
             [imas-seamap.blueprint :as b :refer [use-hotkeys]]
-            [imas-seamap.interop.react :refer [css-transition-group css-transition container-dimensions use-memo]]
+            [imas-seamap.interop.react :refer [css-transition-group css-transition container-dimensions use-memo use-effect]]
             [imas-seamap.map.views :refer [map-component]]
             [imas-seamap.map.layer-views :refer [layer-card layer-catalogue-node legend-display]]
             [imas-seamap.state-of-knowledge.views :refer [state-of-knowledge floating-state-of-knowledge-pill floating-boundaries-pill floating-zones-pill]]
@@ -431,30 +431,46 @@
 
 (defn welcome-dialogue
   "Welcome dialogue driven by the deployment's [:branding :welcome]:
-   - :title        string or hiccup
-   - :content      content-registry key (see config/content.cljs) or hiccup
-   - :button-text  optional, default \"Get Started!\"
-   - :footer       optional registry key of a footer component
+   - :title            string or hiccup
+   - :content          content-registry key (see config/content.cljs) or hiccup
+   - :button-text      optional, default \"Get Started!\"
+   - :footer           optional registry key of a footer component
+   - :dont-show-again? optional; a \"Don't show this again\" checkbox decides whether
+                      closing sets the seen-welcome cookie (NHAT). Otherwise closing
+                      always sets it.
    Renders nothing when the deployment has no :welcome config."
   []
-  (let [open?   @(re-frame/subscribe [:welcome-layer/open?])
-        {:keys [title button-text footer] :or {button-text "Get Started!"} :as welcome} @(re-frame/subscribe [:branding/welcome])
-        content @(re-frame/subscribe [:branding/welcome-content])]
-    (when welcome
-      [b/dialogue
-       {:title    (reagent/as-element title)
-        :class    "welcome-splash"
-        :is-open  open?
-        :on-close #(re-frame/dispatch [:welcome-layer/close true])}
-       [:div.bp3-dialog-body
-        content
-        [b/button
-         {:text       button-text
-          :intent     b/INTENT-PRIMARY
-          :auto-focus true
-          :on-click   #(re-frame/dispatch [:welcome-layer/close true])}]]
-       (when footer
-         [(components-registry/resolve-component footer)])])))
+  (let [dont-show-again? (reagent/atom false)]
+    (fn []
+      (let [open?   @(re-frame/subscribe [:welcome-layer/open?])
+            {:keys [title button-text footer] ask? :dont-show-again? :or {button-text "Get Started!"} :as welcome} @(re-frame/subscribe [:branding/welcome])
+            content @(re-frame/subscribe [:branding/welcome-content])
+            close   #(re-frame/dispatch [:welcome-layer/close (if ask? @dont-show-again? true)])
+            button  [b/button
+                     {:text       button-text
+                      :intent     b/INTENT-PRIMARY
+                      :auto-focus true
+                      :on-click   close}]]
+        (when welcome
+          [b/dialogue
+           {:title    (reagent/as-element title)
+            :class    "welcome-splash"
+            :is-open  open?
+            :on-close close}
+           [:div.bp3-dialog-body
+            content
+            (when-not ask? button)]
+           (cond
+             ask?   [:div.bp3-dialog-footer
+                     [:div
+                      [:input
+                       {:type     "checkbox"
+                        :name     "dont-show-this-again"
+                        :on-click #(reset! dont-show-again? (.. % -target -checked))
+                        :checked  @dont-show-again?}]
+                      [:label {:for "dont-show-this-again"} "Don't show this again"]]
+                     button]
+             footer [(components-registry/resolve-component footer)])])))))
 
 (defn outage-message-dialogue []
   (let [open? @(re-frame/subscribe [:display.outage-message/open?])
@@ -742,6 +758,24 @@
       :disabled? (not downloadable-layers)
       :id        "select-control"}]))
 
+(defn region-basic-control
+  "Region selection without the downloadable-layer gating of `region-control`
+   (NHAT: the selection is an area of interest, not a download extent). Idle
+   tooltip from [:branding :labels :region-control]."
+  []
+  (let [{:keys [selecting? region]} @(re-frame/subscribe [:map.layer.selection/info])
+        idle-label (or @(re-frame/subscribe [:branding/label :region-control]) "Select region")
+        [tooltip icon dispatch]
+        (cond
+          selecting? ["Cancel Selecting" "undo"   :map.layer.selection/disable]
+          region     ["Clear Selection"  "eraser" :map.layer.selection/clear]
+          :else      [idle-label         "widget" :map.layer.selection/enable])]
+    [control-block-child
+     {:on-click  #(re-frame/dispatch [dispatch])
+      :tooltip   tooltip
+      :icon      icon
+      :id        "select-control"}]))
+
 ;;; FIXME: shares the events with the region-control, but has different effects
 (defn data-in-region-control []
   (let [{:keys [selecting? region]} @(re-frame/subscribe [:map.layer.selection/info])
@@ -772,6 +806,27 @@
    {:on-click #(re-frame/dispatch [:left-drawer/toggle])
     :id       "menu-button"
     :icon     "menu"}])
+
+(defn menu-chevron-button
+  "Drawer toggle whose icon shows which way the drawer will move (NHAT)."
+  []
+  (let [icon (if @(re-frame/subscribe [:left-drawer/open?]) "double-chevron-left" "double-chevron-right")]
+    [leaflet-control-button
+     {:on-click #(re-frame/dispatch [:left-drawer/toggle])
+      :id       "menu-button"
+      :icon     icon}]))
+
+(defn autosave-control
+  "Toggle for application autosave, in the control bar (NHAT; Seamap has it in settings)."
+  []
+  (let [[icon text] (if @(re-frame/subscribe [:autosave?])
+                      ["floppy-disk" "Application autosave is currently enabled"]
+                      ["disable" "Application autosave is currently disabled"])]
+    [leaflet-control-button
+     {:on-click #(re-frame/dispatch [:toggle-autosave])
+      :tooltip  text
+      :id       "autosave-button"
+      :icon     icon}]))
 
 (defn settings-button []
   [leaflet-control-button
@@ -1149,8 +1204,10 @@
    - :component     the single panel to show when there are no tabs
    - :collapsible?  default true; false keeps the drawer open with no close button
    - :close-button? default true; false hides the chevron in the header (TMA), the
-                    menu control still toggles the drawer"
-  [{:keys [tabs component collapsible? close-button?] :or {collapsible? true close-button? true}}]
+                    menu control still toggles the drawer
+   - :footer        registry keys of components rendered below the tabs (NHAT's
+                    how-to-use banner)"
+  [{:keys [tabs component collapsible? close-button? footer] :or {collapsible? true close-button? true}}]
   (let [open? (or (not collapsible?) @(re-frame/subscribe [:left-drawer/open?]))
         tab   @(re-frame/subscribe [:left-drawer/tab])
         logo @(re-frame/subscribe [:branding/logo])
@@ -1183,7 +1240,9 @@
                :render-active-tab-panel-only true}] ; doing this re-renders ellipsized text on tab switch, fixing ISA-359
              (map (comp drawer-tab resolve-tab) tabs))
        (when component
-         [(components-registry/resolve-component component)]))]))
+         [(components-registry/resolve-component component)]))
+     (for [k footer]
+       ^{:key k} [(components-registry/resolve-component k)])]))
 
 
 (defn dynamic-pill-drawer
@@ -1360,6 +1419,11 @@
   "Keyboard shortcuts by id. A deployment lists the ids it wants under
    [:layout :hotkeys], optionally as {:id ... :label ...} to relabel one."
   {:zoom-in   {:label "Zoom In"                   :combo "plus"      :event [:map/zoom-in]}
+   ;; Blueprint parses "plus" as shift+=, so NHAT also accepts a bare "=", hidden so
+   ;; the shortcuts dialog doesn't list Zoom In twice; and numpad + has no Blueprint
+   ;; combo string at all, so it is a plain document listener.
+   :zoom-in-equals {:label "Zoom In"              :combo "="         :event [:map/zoom-in] :hidden true}
+   :zoom-in-numpad {:listener :numpad-plus}
    :zoom-out  {:label "Zoom Out"                  :combo "-"         :event [:map/zoom-out]}
    :pan-up    {:label "Pan Up"                    :combo "up"        :event [:map/pan-direction :up]}
    :pan-down  {:label "Pan Down"                  :combo "down"      :event [:map/pan-direction :down]}
@@ -1380,21 +1444,54 @@
   [:zoom-in :zoom-out :pan-up :pan-down :pan-left :pan-right
    :plot :drawer :transect :region :cancel :search :reset :share :help])
 
+(defn- text-input-target?
+  "Mirrors Blueprint's useHotkeys check, so document-listener hotkeys don't fire
+   while typing."
+  [e]
+  (let [editable (some-> e .-target (.closest "input, textarea, [contenteditable=true]"))]
+    (and editable
+         (not (#{"checkbox" "radio"} (.-type editable)))
+         (not (.-readOnly editable)))))
+
+(def hotkey-listeners
+  "Document keydown listeners for keys Blueprint cannot express."
+  {:numpad-plus (fn [e]
+                  (when (and (= (.-code e) "NumpadAdd")
+                             (not (or (.-ctrlKey e) (.-altKey e) (.-metaKey e)))
+                             (not (text-input-target? e)))
+                    (re-frame/dispatch [:map/zoom-in])))})
+
+(defn- hotkey-entry [entry] (if (map? entry) entry {:id entry}))
+
 (defn build-hotkeys
-  "Blueprint hotkey configs for the given entries (ids or {:id :label} maps).
+  "Blueprint hotkey configs for the given entries (ids or {:id :label} maps);
+   entries that are document listeners are left to `install-hotkey-listeners!`.
    See note on `use-hotkeys' for rationale invoking `clj->js' here."
   [entries]
   (clj->js
    (for [entry entries
-         :let [{:keys [id label]} (if (map? entry) entry {:id entry})
-               {:keys [combo event] default-label :label} (get hotkey-definitions id)]]
+         :let [{:keys [id label]} (hotkey-entry entry)
+               {:keys [combo event hidden listener] default-label :label} (get hotkey-definitions id)]
+         :when (not listener)]
      (do
        (when-not combo (js/console.error "Unknown hotkey id" (str id)))
-       {:label     (or label default-label)
-        :combo     combo
-        :global    true
-        :group     "Keyboard Shortcuts"
-        :onKeyDown #(re-frame/dispatch event)}))))
+       (cond-> {:label     (or label default-label)
+                :combo     combo
+                :global    true
+                :group     "Keyboard Shortcuts"
+                :onKeyDown #(re-frame/dispatch event)}
+         hidden (assoc :hidden true))))))
+
+(defn install-hotkey-listeners!
+  "Add the document listeners for the listener-type hotkeys among `entries`;
+   returns a function that removes them (for use-effect)."
+  [entries]
+  (let [fns (doall (for [entry entries
+                         :let [{:keys [listener]} (get hotkey-definitions (:id (hotkey-entry entry)))]
+                         :when listener]
+                     (get hotkey-listeners listener)))]
+    (doseq [f fns] (js/document.addEventListener "keydown" f))
+    (fn [] (doseq [f fns] (js/document.removeEventListener "keydown" f)))))
 
 (def hotkeys-combos
   "Seamap Australia's hotkeys, for deployments still on their own layout."
@@ -1480,6 +1577,7 @@
         hot-keys           (use-memo (fn [] (build-hotkeys (or hotkey-config default-hotkeys))) #js [hotkey-config])
         ;; We don't need the results of this, just need to ensure it's called!
         _ #_{:keys [handle-keydown handle-keyup]} (use-hotkeys hot-keys)
+        _ (use-effect (fn [] (install-hotkey-listeners! (or hotkey-config default-hotkeys))) #js [hotkey-config])
         is-printing?       @(re-frame/subscribe [:map.print/is-printing?])
         catalogue-open?    @(re-frame/subscribe [:left-drawer/open?])
         plot-open?         @(re-frame/subscribe [:transect.plot/show?])
@@ -1499,7 +1597,7 @@
                   (when plot-open? " plot-open")
                   (when is-printing? " map-printing"))}
      [:div#content-wrapper
-      [map-component]
+      [(components-registry/resolve-component (or (:map layout) :map/single))]
       [render-slot (:footer layout)]
       [render-slot (:map-overlays layout)]]
      
@@ -1514,7 +1612,9 @@
      [loading-display]
      [left-drawer (:left-drawer layout)]
      [right-drawer-slot (:right-drawer layout)]
-     [layers-search-omnibar]
+     (if-let [layers-sub (get-in layout [:omnisearch :layers-sub])]
+       [layers-search-omnibar @(re-frame/subscribe layers-sub)]
+       [layers-search-omnibar])
      [controls-slot (:controls layout)]
      (when (seq (:floating-pills layout))
        [floating-pills-slot (:floating-pills layout)])
@@ -1531,7 +1631,10 @@
 ;; Register components from this namespace into the component registry
 ;; This happens once when the namespace loads, avoiding circular dependencies
 (components-registry/register-components!
- {;; Footer (below the map)
+ {;; The map itself (deployments may register alternatives, e.g. :map/side-by-side)
+  :map/single               map-component
+
+  ;; Footer (below the map)
   :footer/plot              plot-component
 
   ;; Map overlays (over the map, not Leaflet controls)
@@ -1555,6 +1658,8 @@
 
   ;; Map controls; a vector of these in config is a control-block
   :control/menu             menu-button
+  :control/menu-chevron     menu-chevron-button
+  :control/autosave         autosave-control
   :control/settings         settings-button
   :control/zoom             zoom-control
   :control/zoom-basic       zoom-basic-control
@@ -1562,6 +1667,7 @@
   :control/omnisearch       omnisearch-control
   :control/transect         transect-control
   :control/region           region-control
+  :control/region-basic     region-basic-control
   :control/data-in-region   data-in-region-control
   :control/share            share-control
   :control/reset            reset-control
