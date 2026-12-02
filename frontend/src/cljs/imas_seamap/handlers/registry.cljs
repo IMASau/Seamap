@@ -175,7 +175,10 @@
     :url-base                             subs/url-base}
 
    :events
-   {:boot                                 [events/boot (re-frame/inject-cofx :save-code) (re-frame/inject-cofx :hash-code) (re-frame/inject-cofx :local-storage/get [:seamap-app-state])]
+   {:boot                                 [events/boot
+                                           (re-frame/inject-cofx :save-code)
+                                           (re-frame/inject-cofx :hash-code)
+                                           (re-frame/inject-cofx :local-storage/get [:seamap-app-state])]
     :construct-urls                       events/construct-urls
     :merge-state                          [events/merge-state]
     :re-boot                              [events/re-boot]
@@ -197,7 +200,8 @@
     :help-layer/toggle                    events/help-layer-toggle
     :help-layer/open                      events/help-layer-open
     :help-layer/close                     events/help-layer-close
-    :welcome-layer/open                   [events/welcome-layer-open (re-frame/inject-cofx :cookie/get [:seen-welcome])]
+    :welcome-layer/open                   [events/welcome-layer-open
+                                           (re-frame/inject-cofx :cookie/get [:seen-welcome])]
     :welcome-layer/close                  [events/welcome-layer-close]
     :create-save-state                    [events/create-save-state]
     :create-save-state-success            [events/create-save-state-success]
