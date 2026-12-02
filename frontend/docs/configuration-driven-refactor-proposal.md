@@ -15,7 +15,7 @@ This document was written against a four-deployment codebase. Since then:
 
 ### Deployments
 
-**Updated.** The codebase supports **6 deployments**, each with its own `core.cljs` entry point and `views.cljs` layout:
+**Updated 2026-12-02.** The codebase supports **6 deployments**. Before this refactor each had its own `core.cljs` entry point and `views.cljs` layout (the table below, kept for history); since Phase 5 all six boot through the single `imas_seamap/core.cljs` with a deployment id, render one `layout-app`, and the per-deployment `core.cljs`, `db.cljs` and `utils.cljs` files are gone.
 
 | Deployment | Entry Point | CSS Class(es) | Own `db.cljs` | Own `events.cljs` |
 |------------|-------------|---------------|---------------|-------------------|
@@ -29,7 +29,7 @@ This document was written against a four-deployment codebase. Since then:
 Two details the original proposal missed:
 
 - `mount-root` adds the deployment class to `document.body` as well as to `#main-wrapper`, and SCSS selects on the body class (for example `.natural-hazards-atlas .leaflet-bar-timecontrol`). Any unified `mount-root` must do the same.
-- The kiosk is served from its own `resources/public/tmag-kiosk.html` rather than through the Ansible-managed `index.html`. That file is not committed (it is untracked in the working tree), so the repository currently has no page that boots the kiosk.
+- The kiosk is served from its own `resources/public/tmag-kiosk.html` rather than through the Ansible-managed `index.html`. That file is not committed (it is untracked in the working tree), so the repository currently has no page that boots the kiosk. Since 2026-12-02 it differs from `index.html` only in its title and the id it passes to `imas_seamap.core.init`.
 
 ### Current Patterns
 
@@ -532,6 +532,8 @@ A per-deployment **hash round-trip test** (encode, parse, compare) is the first 
 
 **Updated.** Single `core.cljs` that reads the deployment id from the page. The branch already has the deployment-id arity on `imas-seamap.core/init`; what remains is feature-driven handler registration, the body class, and requiring every deployment namespace so their registry entries exist before first render.
 
+**Implemented 2026-12-02** (Phase 5). `imas_seamap/core.cljs` is the only entry point and the only namespace in the shadow-cljs `:app` module. `init` takes the deployment id as its fifth argument (defaulting to `seamap-australia`, so pages that predate the id keep working), looks the config up (an unknown id throws before anything renders), registers the handlers for its features, adds its `:css-class` to `document.body`, dispatches `:boot` with the config and mounts `layout-app`. It requires `tas-marine-atlas.views` and `natural-hazards-atlas.views` so their components are registered before the first render; everything else those deployments need is a feature module reached through the handler registry. The five deployment `core.cljs` files are deleted, as are the three `db.cljs`, TMA's `utils.cljs` and Antarctica's `events.cljs`; `futuresofseafood/`, `seamap_antarctica/` and `tmag_kiosk/` have no code left. Dynamic imports were considered for the NHAT views and rejected: the deployments are meant to converge on one configuration-driven bundle, and a module split would only save the NHAT views (a few tens of KB) at the cost of an async boot. In dev builds `?deployment=<id>` in the URL overrides the page's id, which is how the deployment switcher now works (a reload, so handlers and body classes start clean).
+
 ```clojure
 ;; src/cljs/imas_seamap/core.cljs
 
@@ -567,7 +569,7 @@ A per-deployment **hash round-trip test** (encode, parse, compare) is the first 
 
 Valid deployment ids: `seamap-australia`, `tas-marine-atlas`, `seamap-antarctica`, `futures-of-seafood`, `natural-hazards-atlas`, `tmag-kiosk`.
 
-`dev/deployment_switcher.cljs` dispatches `:boot` with the current positional arguments plus a config; it must follow whatever signature `:boot` ends up with.
+`dev/deployment_switcher.cljs` reloads the page with `?deployment=<id>`, which `init` honours in dev builds (2026-12-02; it used to re-dispatch `:boot` in place, leaving the previous deployment's handlers and body class behind).
 
 ---
 
@@ -607,9 +609,9 @@ Still hard-coded despite having a subscription: the welcome dialogue (title, bod
 
 ### Phase 5: Consolidate Entry Points (Higher Risk)
 
-1. Unify all `core.cljs` files into the single entry point (section 8). All six deployments boot through `events/boot` with a deployment config.
-2. Update `index.html` / Ansible, and `tmag-kiosk.html`, to pass the deployment id.
-3. Remove deployment-specific `core.cljs`, `views.cljs`, `db.cljs`, `events.cljs`, and `utils.cljs` files as they empty out.
+1. ~~Unify all `core.cljs` files into the single entry point (section 8). All six deployments boot through `events/boot` with a deployment config.~~ Done 2026-12-02; section 8.
+2. ~~Update `index.html` / Ansible, and `tmag-kiosk.html`, to pass the deployment id.~~ The repository's `index.html` passes `seamap-australia` and `tmag-kiosk.html` passes `tmag-kiosk` (2026-12-02). **Still to do outside this repository:** the Ansible-managed block must pass each site's id instead of choosing an init function; until then `init` defaults to Seamap Australia, so the other sites must not be deployed from this branch before Ansible is updated.
+3. ~~Remove deployment-specific `core.cljs`, `views.cljs`, `db.cljs`, `events.cljs`, and `utils.cljs` files as they empty out.~~ Done 2026-12-02 (section 8 and "Files to Eventually Remove"). What remains per deployment is feature-module code: TMA's data-in-region (`events.cljs`, `subs.cljs`, `views.cljs`, `registry.cljs`) and NHAT's hazard layers (`events.cljs`, `subs.cljs`, `utils.cljs`, `views.cljs`, `map/views.cljs`, `registry.cljs`). Steps 2 and 3 of the original plan (db fold, last deployment handlers) were done first the same day: `events/apply-deployment-config` applies the config's `:initial-state`, `:url-paths` and map settings at boot and on reset, the reset keep-list is a per-feature `:loaded` contribution in `persisted-state`, and TMA's two remaining handler copies became config (`[:initial-state :map :initial-bounds?] false`, `[:welcome :remember?] false`). `scripts/db-diff.clj` compares each generated initial db with its legacy `db.cljs` in git.
 
 ### Phase 6 (optional): Side-by-side maps in the shared map component
 
@@ -686,18 +688,19 @@ test/cljs/imas_seamap/
 
 scripts/
 ├── handler-diff.clj          ✓ generated-vs-legacy handler comparison (run with shadow-cljs clj-eval)
-└── boot-diff.clj             ✓ generated-vs-legacy boot flow / requests / urls comparison
+├── boot-diff.clj             ✓ generated-vs-legacy boot flow / requests / urls comparison
+└── db-diff.clj               ✓ generated-vs-legacy initial app-db comparison
 ```
 
 ## Files to Eventually Remove
 
-After full migration:
-- `tas_marine_atlas/core.cljs`, `tas_marine_atlas/db.cljs`, `tas_marine_atlas/utils.cljs` (now only `ajax-loaded-info`); `events.cljs` keeps only the data-in-region and welcome handlers (`views.cljs` reduced to the data-in-region drawer 2026-10-19)
-- `seamap_antarctica/core.cljs`, `seamap_antarctica/db.cljs`, `seamap_antarctica/events.cljs` (`views.cljs` and `map/views.cljs` removed 2026-10-19)
-- `futuresofseafood/core.cljs` (`views.cljs`, `map/views.cljs` removed 2026-10-19; `events.cljs` removed 2026-12-01)
-- `tmag_kiosk/core.cljs` (`events.cljs` removed 2026-12-01; `views.cljs` and `map/views.cljs` removed 2026-12-02)
-- `natural_hazards_atlas/core.cljs`, `natural_hazards_atlas/db.cljs`, the boot and persisted-state copies in `natural_hazards_atlas/events.cljs` and `natural_hazards_atlas/utils.cljs`, and (after Phase 6) `natural_hazards_atlas/map/views.cljs`. The current-view views, subs, and behavioural events stay as the `:feature/hazard-layers` module.
-- `dev/deployment_switcher.cljs` once a real deployment switch is a page reload with a different id
+After full migration (all removed 2026-12-02 unless noted):
+- ~~`tas_marine_atlas/core.cljs`, `tas_marine_atlas/db.cljs`, `tas_marine_atlas/utils.cljs`~~; `events.cljs` keeps only the data-in-region handlers (`views.cljs` reduced to the data-in-region drawer 2026-10-19)
+- ~~`seamap_antarctica/core.cljs`, `seamap_antarctica/db.cljs`, `seamap_antarctica/events.cljs`~~ (`views.cljs` and `map/views.cljs` removed 2026-10-19); the directory is gone
+- ~~`futuresofseafood/core.cljs`~~ (`views.cljs`, `map/views.cljs` removed 2026-10-19; `events.cljs` removed 2026-12-01); the directory is gone
+- ~~`tmag_kiosk/core.cljs`~~ (`events.cljs` removed 2026-12-01; `views.cljs` and `map/views.cljs` removed 2026-12-02); the directory is gone
+- ~~`natural_hazards_atlas/core.cljs`, `natural_hazards_atlas/db.cljs`, the boot and persisted-state copies in `natural_hazards_atlas/events.cljs` and `natural_hazards_atlas/utils.cljs`~~, and (after Phase 6) `natural_hazards_atlas/map/views.cljs`. The current-view views, subs, and behavioural events stay as the `:feature/hazard-layers` module.
+- `dev/deployment_switcher.cljs` is now a reload with a different id (2026-12-02); keep it as the dev harness or delete it, as preferred
 
 ---
 
@@ -985,7 +988,7 @@ This approach means:
 2. ~~Add NHAT and kiosk configs to `deployments.cljs` and reconcile the TMA config with its code.~~ Done 2026-10-19, along with Antarctica and FoS reconciliation and the `all-features` set.
 3. ~~Add a shadow-cljs test build.~~ Done; `npx shadow-cljs compile test && node out/test.js`. The hash round-trip test (Testing Strategy) is still to write before Phase 4b touches persisted state.
 4. ~~Finish Phase 4 for Seamap Australia~~ (done 2026-10-19), then the kiosk.
-5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. ~~Hash round-trip test~~ and ~~boot-flow contributions~~ done 2026-12-01; ~~persisted-state contributions~~ done 2026-12-02. ~~Displayed-layer resolver~~, ~~NHAT onto the unified layout~~ and ~~the kiosk~~ done 2026-12-02. Phases 4 and 4b are complete: one `layout-app` for all six deployments. Next: Phase 5.
+5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. ~~Hash round-trip test~~ and ~~boot-flow contributions~~ done 2026-12-01; ~~persisted-state contributions~~ done 2026-12-02. ~~Displayed-layer resolver~~, ~~NHAT onto the unified layout~~ and ~~the kiosk~~ done 2026-12-02. Phases 4 and 4b are complete: one `layout-app` for all six deployments. Phase 5 done 2026-12-02: one entry point, one bundle, the deployment id from the page. Next: update the Ansible-managed `index.html` block to pass the id (outside this repository), then Phase 6 (side-by-side maps into the shared map) and production hash fixtures if wanted.
 
 ---
 
@@ -1261,7 +1264,7 @@ Modify the boot event to use the deployment config for initialization:
 
 ### Migration Notes
 
-- Keep existing deployment `db.cljs` files initially for reference
+- ~~Keep existing deployment `db.cljs` files initially for reference~~ (deleted 2026-12-02; `scripts/db-diff.clj` reads them from git)
 - Validate merged state matches original state for each deployment
 - Use clojure.spec to validate state shape after merge
 
@@ -1274,18 +1277,7 @@ Modify the boot event to use the deployment config for initialization:
 
 ### Current State
 
-**Updated.** The `shadow-cljs.edn` currently compiles all **6** entry points into a single bundle:
-
-```clojure
-:modules {:app {:entries [imas-seamap.core
-                          imas-seamap.futuresofseafood.core
-                          imas-seamap.seamap-antarctica.core
-                          imas-seamap.tas-marine-atlas.core
-                          imas-seamap.natural-hazards-atlas.core
-                          imas-seamap.tmag-kiosk.core]}}
-```
-
-Each deployment's `index.html` selects which init function to call via Ansible templating; the kiosk has a separate `tmag-kiosk.html`. There is no test build target.
+**Updated 2026-12-02.** `shadow-cljs.edn` compiles the single entry point into a single bundle (option B below, done); the `:dev`, `:min` and `:mindev` builds all have `:modules {:app {:entries [imas-seamap.core]}}`, and there is a `:test` build (`npx shadow-cljs compile test && node out/test.js`). Until 2026-12-02 the `:app` module listed six entry namespaces and each deployment's `index.html` selected which init function to call via Ansible templating; now the page passes the deployment id to the one `init`. The kiosk still has a separate `tmag-kiosk.html`.
 
 ### Proposed Changes
 
@@ -1308,7 +1300,7 @@ During migration phases 1-4, keep the existing build configuration to minimize r
 
 #### Option B: Unified Entry Point (Phase 5 - After Full Migration)
 
-Once all deployments use the unified `core.cljs`, simplify to a single entry point:
+Once all deployments use the unified `core.cljs`, simplify to a single entry point (done 2026-12-02):
 
 ```clojure
 ;; shadow-cljs.edn - AFTER Phase 5 migration complete
@@ -1384,7 +1376,7 @@ Use **Option A** during migration, then switch to **Option B** after Phase 5 com
 
 ### Current State
 
-**Updated.** There are two pages: the Ansible-managed `index.html` below, and `resources/public/tmag-kiosk.html`, which calls `imas_seamap.tmag_kiosk.core.init` directly. Both need the deployment id once Phase 5 lands.
+**Updated 2026-12-02.** There are two pages: the Ansible-managed `index.html` below, and the untracked `resources/public/tmag-kiosk.html`. Both now call `imas_seamap.core.init` with a deployment id as the fifth argument (`"seamap-australia"` and `"tmag-kiosk"` respectively); the Ansible block for the other sites must do the same instead of swapping init functions.
 
 Single `index.html` with Ansible-managed block that swaps init calls:
 
@@ -1547,7 +1539,7 @@ imas_seamap.core.init(
 
 ### Current State
 
-**Updated.** `test/cljs/imas_seamap/config_test.cljs` exists on the branch, but `shadow-cljs.edn` has no test build, so it has never run in CI. A dev-only deployment switcher (`dev/deployment_switcher.cljs`) re-boots the app with a different config for manual testing. Everything else is manual, across six deployments.
+**Updated.** `test/cljs/imas_seamap/config_test.cljs` exists on the branch, but `shadow-cljs.edn` has no test build, so it has never run in CI. A dev-only deployment switcher (`dev/deployment_switcher.cljs`) reloads the page as a different deployment (`?deployment=<id>`) for manual testing. Everything else is manual, across six deployments.
 
 ### Proposed Testing Approach
 

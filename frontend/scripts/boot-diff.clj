@@ -35,10 +35,8 @@
    :seamap-antarctica     "src/cljs/imas_seamap/seamap_antarctica/events.cljs"
    :natural-hazards-atlas "src/cljs/imas_seamap/natural_hazards_atlas/events.cljs"
    :tmag-kiosk            "src/cljs/imas_seamap/tmag_kiosk/events.cljs"})
-(def dbs
-  {:seamap-australia "src/cljs/imas_seamap/db.cljs" :futures-of-seafood "src/cljs/imas_seamap/db.cljs" :tmag-kiosk "src/cljs/imas_seamap/db.cljs"
-   :tas-marine-atlas "src/cljs/imas_seamap/tas_marine_atlas/db.cljs" :seamap-antarctica "src/cljs/imas_seamap/seamap_antarctica/db.cljs"
-   :natural-hazards-atlas "src/cljs/imas_seamap/natural_hazards_atlas/db.cljs"})
+;; url-paths now come from the base db merged with the deployment config's :url-paths
+(def base-db-path "src/cljs/imas_seamap/db.cljs")
 
 ;; ---- the generator, loaded from the working tree
 (load-file "src/cljs/imas_seamap/boot.cljc")
@@ -82,7 +80,8 @@
         m (last (last (last f)))] ; defn -> let -> assoc-in -> the {:x-url (str base path)} map
     (into {} (for [[k [_ base _]] m] [k (keyword (name base))]))))
 (defn generated-urls [id]
-  (let [paths (get-in (defs (read-all (slurp (dbs id)))) ['default-db :config :url-paths])
+  (let [paths (merge (get-in (defs (read-all (slurp base-db-path))) ['default-db :config :url-paths])
+                     (:url-paths (config-for id)))
         urls  (boot/construct-urls paths {:api-url-base "api/" :media-url-base "media/" :wordpress-url-base "wp/"})]
     (into {} (for [[k v] urls] [k ({"api/" :api-url-base "media/" :media-url-base "wp/" :wordpress-url-base} (re-find #"^[a-z]+/" v))]))))
 
@@ -96,6 +95,15 @@
    [:tas-marine-atlas :url :dynamic-pill-region-control-values-url] "url now built for every url-path; TMA's construct-urls skipped this one (unused there)"
    [:natural-hazards-atlas :url :data-in-region-url] "url now built for every url-path; NHAT's db carries a copied data-in-region path (unused)"
    [:natural-hazards-atlas :url :region-reports-url] "legacy NHAT construct-urls built this from a url-path its db never defined (so the url was just the API base); unused"
+   ;; 2026-12-02: url-paths are the base db's merged with the config's, so every deployment builds the SOK urls; unused without the feature
+   [:tas-marine-atlas :url :amp-boundaries-url] "base SOK url-path; TMA has no SOK feature, unused" [:tas-marine-atlas :url :imcra-boundaries-url] "ditto"
+   [:tas-marine-atlas :url :meow-boundaries-url] "ditto" [:tas-marine-atlas :url :habitat-statistics-url] "ditto"
+   [:tas-marine-atlas :url :bathymetry-statistics-url] "ditto" [:tas-marine-atlas :url :habitat-observations-url] "ditto"
+   [:tas-marine-atlas :url :region-reports-url] "ditto" [:tas-marine-atlas :url :region-report-pages-url] "ditto"
+   [:natural-hazards-atlas :url :amp-boundaries-url] "base SOK url-path; NHAT has no SOK feature, unused" [:natural-hazards-atlas :url :imcra-boundaries-url] "ditto"
+   [:natural-hazards-atlas :url :meow-boundaries-url] "ditto" [:natural-hazards-atlas :url :habitat-statistics-url] "ditto"
+   [:natural-hazards-atlas :url :bathymetry-statistics-url] "ditto" [:natural-hazards-atlas :url :habitat-observations-url] "ditto"
+   [:natural-hazards-atlas :url :region-report-pages-url] "ditto"
    [:seamap-antarctica :url :amp-boundaries-url] "SOK url-paths remain in Antarctica's db; unused"
    [:seamap-antarctica :url :imcra-boundaries-url] "ditto" [:seamap-antarctica :url :meow-boundaries-url] "ditto"
    [:seamap-antarctica :url :habitat-statistics-url] "ditto" [:seamap-antarctica :url :bathymetry-statistics-url] "ditto"

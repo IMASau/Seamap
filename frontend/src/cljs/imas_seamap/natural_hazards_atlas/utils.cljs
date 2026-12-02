@@ -5,37 +5,6 @@
   (:require [clojure.string :as string]
             [imas-seamap.utils :as utils :refer [select-keys* first-where]]))
 
-(defn ajax-loaded-info
-  "Returns db of all the info retrieved via ajax"
-  [db]
-  (select-keys*
-   db
-   [[:map :layers]
-    [:map :base-layers]
-    [:map :base-layer-groups]
-    [:map :grouped-base-layers]
-    [:map :organisations]
-    [:map :categories]
-    [:map :keyed-layers]
-    [:map :leaflet-map]
-    [:map :legends]
-    [:map :rich-layer-children]
-    [:map :rich-layers :rich-layers]
-    [:map :rich-layers :async-datas]
-    [:map :rich-layers :layer-lookup]
-    [:current-view :cmip-phases]
-    [:current-view :models]
-    [:current-view :scenarios]
-    [:current-view :seasonal-datas]
-    [:story-maps :featured-maps]
-    [:dynamic-pills :dynamic-pills]
-    [:dynamic-pills :async-datas]
-    :habitat-colours
-    :habitat-titles
-    :sorting
-    :config
-    :deployment-config])) ; the deployment's config must survive a reset, like its urls
-
 ;; Time periods with a `:display-year` show only that year's data (the average of
 ;; the projected values across the period), instead of a selectable timeline.
 (def time-periods

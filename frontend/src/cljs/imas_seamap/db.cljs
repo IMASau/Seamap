@@ -32,29 +32,8 @@
                      :legends         {}
                      :controls        {:transect false
                                        :download nil}}
-   :state-of-knowledge {:boundaries {:active-boundary nil
-                                     :active-boundary-layer nil
-                                     :amp             {:active-network   nil
-                                                       :active-park      nil
-                                                       :active-zone      nil
-                                                       :active-zone-iucn nil
-                                                       :active-zone-id   nil}
-                                     :imcra           {:active-provincial-bioregion nil
-                                                       :active-mesoscale-bioregion  nil}
-                                     :meow            {:active-realm     nil
-                                                       :active-province  nil
-                                                       :active-ecoregion nil}}
-                        :statistics {:habitat              {:results      []
-                                                            :loading?     false
-                                                            :show-layers? false}
-                                     :bathymetry           {:results      []
-                                                            :loading?     false
-                                                            :show-layers? false}
-                                     :habitat-observations {:global-archive nil
-                                                            :sediment       nil
-                                                            :squidle        nil
-                                                            :loading?       false
-                                                            :show-layers?   false}}}
+   ;; Feature-specific state (e.g. :state-of-knowledge) is supplied by the
+   ;; deployment config's :initial-state, applied in imas-seamap.events/apply-deployment-config.
    :site-configuration nil
    :story-maps      {:featured-maps []
                      :featured-map  nil

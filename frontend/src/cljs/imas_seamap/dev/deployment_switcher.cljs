@@ -25,17 +25,13 @@
 ;;; =============================================================================
 
 (defn switch-deployment!
-  "Switch to a different deployment by re-booting the app with new config"
+  "Reload the page as a different deployment. Every deployment is in the one
+   bundle, and in dev `imas-seamap.core/init` takes the id from ?deployment=<id>,
+   so a reload gives a clean boot (handlers, body classes and all)."
   [deployment-id]
-  (let [config (deployments/get-deployment deployment-id)]
-    (re-frame/dispatch-sync
-     [:boot
-      "http://localhost:8000/api/"
-      "http://localhost:8000/media/"
-      "http://localhost:8888/"
-      "/img/"
-      config])
-    (js/console.log "Switched to deployment:" deployment-id)))
+  (let [url (js/URL. js/window.location.href)]
+    (.set (.-searchParams url) "deployment" (name deployment-id))
+    (set! (.-href js/window.location) (.toString url))))
 
 (defn get-feature-count [deployment-id]
   (let [config (deployments/get-deployment deployment-id)]

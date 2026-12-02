@@ -52,6 +52,31 @@
    [:opacity-ids]
    [:autosave?]])
 
+(def base-loaded-paths
+  "Data loaded over the network that every deployment keeps across a reset
+   (:re-boot), plus its configuration."
+  [[:map :layers]
+   [:map :base-layers]
+   [:map :base-layer-groups]
+   [:map :grouped-base-layers]
+   [:map :organisations]
+   [:map :categories]
+   [:map :keyed-layers]
+   [:map :leaflet-map]
+   [:map :legends]
+   [:map :rich-layer-children]
+   [:map :rich-layers :rich-layers]
+   [:map :rich-layers :async-datas]
+   [:map :rich-layers :layer-lookup]
+   [:story-maps :featured-maps]
+   [:dynamic-pills :dynamic-pills]
+   [:dynamic-pills :async-datas]
+   [:habitat-colours]
+   [:habitat-titles]
+   [:sorting]
+   [:config]
+   [:deployment-config]])
+
 (def current-view-keys
   [:selected-cmip-phase-id :selected-model-id :selected-scenario-id
    :selected-seasonal-data-id :is-historic? :selected-time-period-id])
@@ -66,9 +91,14 @@
                                    (get-independent-map-state db :map-2 [:display :current-time]))))
 
 (def feature-contributions
-  "Feature keyword -> {:paths [...] :before-encode (fn [db] db)}."
+  "Feature keyword -> {:paths [...] :loaded [...] :before-encode (fn [db] db)}.
+   :loaded paths are kept across a reset (see `ajax-loaded-info`)."
   {:feature/state-of-knowledge
-   {:paths [[:state-of-knowledge :boundaries :active-boundary]
+   {:loaded [[:state-of-knowledge :boundaries :amp :boundaries]
+             [:state-of-knowledge :boundaries :imcra :boundaries]
+             [:state-of-knowledge :boundaries :meow :boundaries]
+             [:state-of-knowledge :region-reports]]
+    :paths [[:state-of-knowledge :boundaries :active-boundary]
             [:state-of-knowledge :boundaries :active-boundary-layer]
             [:state-of-knowledge :boundaries :amp :active-network]
             [:state-of-knowledge :boundaries :amp :active-park]
@@ -96,7 +126,11 @@
             [:display :side-by-side :split-ratio]]}
 
    :feature/hazard-layers
-   {:paths (vec (concat [[:display :load-time]
+   {:loaded [[:current-view :cmip-phases]
+             [:current-view :models]
+             [:current-view :scenarios]
+             [:current-view :seasonal-datas]]
+    :paths (vec (concat [[:display :load-time]
                          (vec (independent-map-state-path :map-2 [:display :current-time]))
                          (vec (independent-map-state-path :map-2 [:display :load-time]))]
                         (for [k current-view-keys] [:current-view k])
@@ -115,6 +149,11 @@
   "Every path persisted for a deployment with these features."
   [features]
   (into base-paths (mapcat :paths (enabled-contributions features))))
+
+(defn loaded-paths
+  "Every path kept across a reset for a deployment with these features."
+  [features]
+  (into base-loaded-paths (mapcat :loaded (enabled-contributions features))))
 
 ;;; -----------------------------------------------------------------------------
 ;;; Encode / decode
@@ -151,6 +190,12 @@
         db            (reduce (fn [db f] (f db)) db (keep :before-encode contributions))
         pruned        (select-paths (->hash-shape db) (persisted-paths features))]
     (b64/encodeString (t/write (t/writer :json) pruned))))
+
+(defn ajax-loaded-info
+  "The part of app-db that survives :re-boot: data loaded over the network and
+   the configuration, as decided by the deployment's features."
+  [db]
+  (select-paths db (loaded-paths (get-in db [:deployment-config :features]))))
 
 (defn parse-state
   "The state in a hash, filtered to the paths a deployment with these features

@@ -214,6 +214,26 @@
       (doseq [path (expected id)]
         (is (= (get-in sample-as-encoded path) (get-in parsed path)) (str (name variant) " " (name id) " " (vec path)))))))
 
+(deftest reset-keeps-loaded-data-per-feature
+  (let [db (assoc sample-db
+                  :state-of-knowledge {:boundaries {:amp {:boundaries [:amp-b]}} :region-reports [:rr]}
+                  :current-view {:cmip-phases [:c] :models [:m] :selected-model-id 2}
+                  :habitat-colours {:a "red"})
+        kept (fn [id] (ps/ajax-loaded-info (assoc db :deployment-config (deployments/get-deployment id))))]
+    (testing "every deployment keeps the loaded data and its configuration"
+      (doseq [id (keys deployments/deployments) :let [k (kept id)]]
+        (is (= [layer-a layer-b] (get-in k [:map :layers])) (name id))
+        (is (= {:a "red"} (:habitat-colours k)) (name id))
+        (is (= (deployments/get-deployment id) (:deployment-config k)) (name id))
+        (is (= ::absent (get-in k [:map :active-layers] ::absent)) (str (name id) " user state is not kept"))))
+    (testing "SOK boundaries and region reports only where SOK is on"
+      (is (= [:amp-b] (get-in (kept :seamap-australia) [:state-of-knowledge :boundaries :amp :boundaries])))
+      (is (nil? (:state-of-knowledge (kept :tas-marine-atlas)))))
+    (testing "current-view lists only on NHAT, and never the selections"
+      (is (= [:c] (get-in (kept :natural-hazards-atlas) [:current-view :cmip-phases])))
+      (is (= ::absent (get-in (kept :natural-hazards-atlas) [:current-view :selected-model-id] ::absent)))
+      (is (nil? (:current-view (kept :seamap-australia)))))))
+
 (deftest production-fixtures-still-parse
   (doseq [[deployment entries] fixtures/hashes
           {:keys [note hash]} entries

@@ -32,23 +32,24 @@
             (boot/construct-urls (get-in db [:config :url-paths]) (get-in db [:config :url-base]))))
 
 (defn apply-deployment-config
-  "Store the deployment config in app-db and apply its map CRS, centre, zoom and
-   zoom limits. Used at boot and again on :re-boot, since a reset starts from the
-   default db, which knows nothing about the deployment."
-  [db deployment-config]
+  "Store the deployment config in app-db and apply what it says about the state:
+   its :initial-state (deep-merged), its :url-paths (merged over the base paths),
+   and its map CRS, centre, zoom, zoom limits and bounds. Used at boot and again
+   on :re-boot, since a reset starts from the default db, which knows nothing
+   about the deployment."
+  [db {:keys [initial-state url-paths] :as deployment-config}]
   (cond-> db
     deployment-config
     (-> (assoc :deployment-config deployment-config)
-        (update :map merge (select-keys (:map deployment-config) [:crs :center :zoom :min-zoom :max-zoom])))))
+        (merge-in initial-state)
+        (update-in [:config :url-paths] merge url-paths)
+        (update :map merge (select-keys (:map deployment-config) [:crs :center :zoom :min-zoom :max-zoom :bounds])))))
 
 (defn initial-db
-  "The app-db a deployment boots with: the base schema `db` with the runtime URL
-   bases and the deployment config applied.
-
-   Shared by the deployment-specific :boot handlers so they all initialise the same
-   way; only their boot flows differ."
-  [db api-url-base media-url-base wordpress-url-base img-url-base deployment-config]
-  (-> db
+  "The app-db a deployment boots with: the base schema with the runtime URL bases
+   and the deployment config applied."
+  [api-url-base media-url-base wordpress-url-base img-url-base deployment-config]
+  (-> db/default-db
       (assoc-in [:config :url-base]
                 {:api-url-base       api-url-base
                  :media-url-base     media-url-base
@@ -56,23 +57,18 @@
                  :img-url-base       img-url-base})
       (apply-deployment-config deployment-config)))
 
-(defn boot*
-  "Boot with `default-db` as the starting app-db. The boot flow (requests to
-   make, events to wait for, what to dispatch once loaded) is built by
-   imas-seamap.boot from the deployment config's features and branding."
-  [default-db {:keys [save-code hash-code] {:keys [seamap-app-state]} :local-storage/get} [_ api-url-base media-url-base wordpress-url-base img-url-base & [deployment-config]]]
+(defn boot
+  "Boot a deployment. The boot flow (requests to make, events to wait for, what to
+   dispatch once loaded) is built by imas-seamap.boot from the deployment config's
+   features and branding."
+  [{:keys [save-code hash-code] {:keys [seamap-app-state]} :local-storage/get} [_ api-url-base media-url-base wordpress-url-base img-url-base & [deployment-config]]]
   (let [opts (boot/options deployment-config)]
-    {:db         (initial-db default-db api-url-base media-url-base wordpress-url-base img-url-base deployment-config)
+    {:db         (initial-db api-url-base media-url-base wordpress-url-base img-url-base deployment-config)
      :async-flow (cond ; Choose async boot flow based on what information we have for the DB:
                    (seq save-code)        (boot/flow opts :save-state save-code)        ; A shortform save-code that can be used to query for a hash-code
                    (seq hash-code)        (boot/flow opts :hash-state hash-code)        ; A hash-code that can be decoded into the DB's initial state
                    (seq seamap-app-state) (boot/flow opts :hash-state seamap-app-state) ; Same as hash-code, except that we use the one stored in local storage
                    :else                  (boot/flow opts :fresh nil))}))               ; No information, so we start with an empty DB
-
-(defn boot
-  "Boot with the base db. Deployments with their own db wrap `boot*`."
-  [cofx event]
-  (boot* db/default-db cofx event))
 
 (defn merge-state
   "Takes a hash-code and merges it into the current application state."
@@ -213,9 +209,14 @@
   (if-not (and (:seen-welcome cookies) (not force-open))
     {:db (assoc-in db [:display :welcome-overlay] true)}))
 
-(defn welcome-layer-close [{:keys [db]} [_ dont-show-again?]]
-  (cond-> {:db (assoc-in db [:display :welcome-overlay] false)}
-    dont-show-again? (assoc :cookie/set {:name :seen-welcome :value true}))) ; Can't do a simple :cookie/set `:value dont-show-again?` because that sets the value of the cookie to "false" instead of false, which is truthy. Better to only set the cookie if we are given a value.
+(defn welcome-layer-close
+  "Close the welcome dialogue, remembering not to show it again when asked to and
+   the deployment's welcome config does not say :remember? false (TMA shows its
+   acknowledgement on every visit)."
+  [{:keys [db]} [_ dont-show-again?]]
+  (let [remember? (not (false? (get-in db [:deployment-config :branding :welcome :remember?])))]
+    (cond-> {:db (assoc-in db [:display :welcome-overlay] false)}
+      (and dont-show-again? remember?) (assoc :cookie/set {:name :seen-welcome :value true})))) ; Can't do a simple :cookie/set `:value dont-show-again?` because that sets the value of the cookie to "false" instead of false, which is truthy. Better to only set the cookie if we are given a value.
 
 (defn layer-show-info [{:keys [db]} [_ layer]]
   (let [{:keys [metadata_url] :as displayed-layer}

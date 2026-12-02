@@ -140,7 +140,8 @@
     :welcome     {:title         [:<> "Welcome to" [:br] "Tasmania's Marine Atlas."]
                   :content       :welcome/tas-marine-atlas
                   :button-text   "Explore the Atlas"
-                  :open-on-boot? false} ; starts open via :initial-state, on every visit
+                  :open-on-boot? false  ; starts open via :initial-state ...
+                  :remember?     false} ; ... on every visit: closing never sets the seen-welcome cookie
     :labels      {:region-control   "Find Data in Region"
                   :transect-control "Measure"
                   :layer-info       "Layer info"
@@ -220,7 +221,8 @@
 
    ;; Feature-specific state initialization
    :initial-state
-   {:display {:welcome-overlay true   ;; TMA shows welcome by default
+   {:map     {:initial-bounds? false} ; stays on Tasmania rather than zooming to the startup layer
+    :display {:welcome-overlay true   ;; TMA shows welcome by default
               :catalogue {:main   {:tab "cat" :expanded #{}}
                           :region {:tab "cat" :expanded #{}}}}
     :data-in-region {:data     nil
@@ -405,6 +407,7 @@
    ;; Starts from bounds rather than a centre, to guarantee full coverage of
    ;; Tasmania. Max bounds match LISTmap's restricted extent.
    :map         {:crs        :epsg-3857
+                 :center     nil ; use the bounds, to guarantee complete coverage of Tasmania
                  :bounds     {:west 142.975 :south -44.025 :east 150.025 :north -39.175}
                  :zoom       7
                  :min-zoom   2
@@ -478,7 +481,12 @@
    :initial-state
    {:display      {:welcome-overlay false
                    :catalogue {:main   {:tab "hazards" :expanded #{}}
-                               :region {:tab "hazards" :expanded #{}}}}
+                               :region {:tab "hazards" :expanded #{}}}
+                   ;; time dimension
+                   :current-time     nil
+                   :available-times  []
+                   :time-is-playing? false
+                   :time-is-loading? false}
     :current-view {:cmip-phases               []
                    :models                    []
                    :scenarios                 []

@@ -22,6 +22,7 @@
 (def update-independent-map-state state-paths/update-independent-map-state)
 (def encode-state                 persisted-state/encode-state)
 (def parse-state                  persisted-state/parse-state)
+(def ajax-loaded-info             persisted-state/ajax-loaded-info)
 
 ;;; http://blog.jayfields.com/2011/01/clojure-select-keys-select-values-and.html
 (defn select-values [map ks]
@@ -134,37 +135,6 @@
        (map-indexed vector)
        (filter #(pred (second %)))
        (map first)))
-
-(defn ajax-loaded-info
-  "Returns db of all the info retrieved via ajax"
-  [db]
-  (select-keys*
-   db
-   [[:map :layers]
-    [:map :base-layers]
-    [:map :base-layer-groups]
-    [:map :grouped-base-layers]
-    [:map :organisations]
-    [:map :categories]
-    [:map :keyed-layers]
-    [:map :leaflet-map]
-    [:map :legends]
-    [:map :rich-layer-children]
-    [:map :rich-layers :rich-layers]
-    [:map :rich-layers :async-datas]
-    [:map :rich-layers :layer-lookup]
-    [:state-of-knowledge :boundaries :amp :boundaries]
-    [:state-of-knowledge :boundaries :imcra :boundaries]
-    [:state-of-knowledge :boundaries :meow :boundaries]
-    [:state-of-knowledge :region-reports]
-    [:story-maps :featured-maps]
-    [:dynamic-pills :dynamic-pills]
-    [:dynamic-pills :async-datas]
-    :habitat-colours
-    :habitat-titles
-    :sorting
-    :config
-    :deployment-config])) ; the deployment's config must survive a reset, like its urls
 
 (defn decode-html-entities
   "Removes HTML entities from an HTML entity encoded string:

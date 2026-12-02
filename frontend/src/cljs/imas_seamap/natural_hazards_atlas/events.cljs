@@ -3,36 +3,11 @@
 ;;; Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 (ns imas-seamap.natural-hazards-atlas.events
   (:require [ajax.core :as ajax]
-            [imas-seamap.events :as events]
-            [imas-seamap.natural-hazards-atlas.db :as db]
             [imas-seamap.utils :as utils :refer [copy-text merge-in ids->layers first-where]]
             [imas-seamap.map.events :as mevents]
             [imas-seamap.map.utils :as mutils :refer [init-layer-legend-status init-layer-opacities rich-layer->displayed-layer]]
             [imas-seamap.natural-hazards-atlas.utils :as nhatutils]
             #_[debux.cs.core :refer [dbg] :include-macros true]))
-
-(defn boot
-  "imas-seamap.events/boot with this deployment's db."
-  [cofx event]
-  (events/boot* db/default-db cofx event))
-
-(defn re-boot
-  "Identical to imas-seamap.events/re-boot, just triggers the private versions of
-   the boot flow functions that don't load region reports and state of knowledge
-   data."
- [{:keys [db]} _]
-  (let [db (merge-in db/default-db (nhatutils/ajax-loaded-info db))
-        db (events/apply-deployment-config db (:deployment-config db))
-        startup-layers (get-in db [:map :keyed-layers :startup] [])
-        db (-> db
-               (assoc-in [:map :active-layers] startup-layers)
-               (assoc-in [:map :active-base-layer] (first (get-in db [:map :grouped-base-layers])))
-               (assoc :initialised true))
-        {:keys [zoom center bounds]} (:map db)]
-    {:db         db
-     :dispatch   [:map/update-map-view (if (seq startup-layers) {:bounds (:bounding_box (first startup-layers))} {:zoom zoom :center center :bounds bounds})]
-     :local-storage/remove
-     {:name :seamap-app-state}}))
 
 (defn side-by-side-active?
   "Whether the side-by-side maps are currently active.

@@ -68,6 +68,8 @@
     (let [forms (read-all out) als (aliases forms)]
       (into {} (for [[k v] (defs forms)] [k (canonical v als)])))))
 
+;; Where each deployment's legacy core.cljs (with its config-handlers) lives at LEGACY-REV.
+;; Only imas_seamap/core.cljs still exists: since 2026-12-02 it is the single entry point.
 (def cores {:seamap-australia      "src/cljs/imas_seamap/core.cljs"
             :futures-of-seafood    "src/cljs/imas_seamap/futuresofseafood/core.cljs"
             :tas-marine-atlas      "src/cljs/imas_seamap/tas_marine_atlas/core.cljs"
@@ -100,11 +102,12 @@
 (defn merge-hs [acc {:keys [subs events]}]
   (-> acc (update :subs merge subs) (update :events merge events)))
 
-(defn generated [id]
-  (let [dep (get (file-defs (cores id)) 'deployment-handlers)]
-    (as-> base h
-      (reduce merge-hs h (for [f feature-order :when (contains? (features-of id) f)] (feature-handlers f)))
-      (if dep (merge-hs h dep) h))))
+(defn generated
+  "What the registry registers for a deployment: the base plus its features, in
+   feature order. There have been no deployment-specific handler maps since
+   2026-12-02 (Phase 5)."
+  [id]
+  (reduce merge-hs base (for [f feature-order :when (contains? (features-of id) f)] (feature-handlers f))))
 
 ;; Intentional differences, with the reason.
 (def allowed-missing
@@ -127,7 +130,10 @@
   #{:boot :initialise-layers :construct-urls :re-boot :ui/show-loading
     ;; 2026-12-02: persisted-state copies (differing only in which encoder/parser
     ;; they called) replaced by the shared handlers over imas-seamap.persisted-state
-    :create-save-state :maybe-autosave :merge-state :load-hash-state})
+    :create-save-state :maybe-autosave :merge-state :load-hash-state
+    ;; 2026-12-02: TMA's copies, replaced by the base handlers plus config
+    ;; ([:initial-state :map :initial-bounds?] false, [:welcome :remember?] false)
+    :map/initialise-display :welcome-layer/close})
 (defn allowed-changed-for [id kind k]
   (or (allowed-changed [id kind k])
       (when (= [kind k] [:subs :map.layer/displayed-layers-lookup])
