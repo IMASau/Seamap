@@ -77,7 +77,6 @@
     [:section.browse-card
      ;; A feature's html in the story card's width (`panel-morph`).
      {:class [(when (or feature (= columns 1)) "one-column") (when feature "feature")]}
-     [:div.eyebrow "Island to Ice"]
      (if feature
        ^{:key (:id feature)}
        [:div.story-copy
