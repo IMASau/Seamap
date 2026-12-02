@@ -16,69 +16,6 @@
   [cofx event]
   (events/boot* db/default-db cofx event))
 
-(defn merge-state
-  "Takes a hash-code and merges it into the current application state.
-   
-   Like imas-seamap.events/merge-state, but uses the NHAT version of parse-state,
-   which doesn't include state of knowledge, but does include the current view
-   (selections of model, scenario, seasonal data, and time period)."
-  [{:keys [db]} [_ hash-code]]
-  (let [parsed-state (-> (nhatutils/parse-state hash-code)
-                         (dissoc :story-maps))
-        parsed-state (-> parsed-state
-                         (update
-                          :display
-                          dissoc
-                          :left-drawer ; discard the left drawer open/closed state
-                          :right-sidebars) ; discard the right sidebar state
-                         (cond->
-                          (not (get-in parsed-state [:display :left-drawer])) ; if the left drawer was closed, then discard the tab state
-                           (update :display dissoc :left-drawer-tab)))
-        db           (merge-in db parsed-state)
-        {:keys [active active-base zoom center]} (:map db)
-        startup-layers (get-in db [:map :keyed-layers :startup] [])
-
-        active-layers (if active
-                        (vec (ids->layers active (get-in db [:map :layers])))
-                        startup-layers)
-        active-base   (->> (get-in db [:map :grouped-base-layers]) (filter (comp #(= active-base %) :id)) first)
-        db            (-> db
-                          (assoc-in [:map :active-layers] active-layers)
-                          (assoc-in [:map :active-base-layer] active-base))
-
-        {:keys [opacity-ids]} db
-        layers        (get-in db [:map :layers])
-        ctx           (mutils/db->ctx db)
-        legends-shown (init-layer-legend-status layers active) ; get legends for all active layers - needed so legends can display in the hazard legends panel when the app loads
-        legends-get   (concat
-                       (map #(rich-layer->displayed-layer % ctx) legends-shown) ; displayed layers to get legends for
-                       (filter identity (map #(mutils/rich-layer->side-by-side-views-selected-layer % ctx) legends-shown))) ; get legends for any side-by-side views
-        db            (-> db
-                          (assoc-in [:layer-state :legend-shown] legends-shown)
-                          (assoc-in [:layer-state :opacity] (init-layer-opacities layers opacity-ids)))
-
-        feature-location      (get-in db [:feature :location])
-        feature-leaflet-props (get-in db [:feature :leaflet-props])
-        rich-layers (get-in db [:map :rich-layers :rich-layers])
-        cql-get
-        (->>
-         active ; get CQL filters for all applicable active layers
-         (mapv #(get-in db [:map :rich-layers :layer-lookup %]))
-         (mapv (fn [id] (first-where #(= (:id %) id) rich-layers))))
-
-        dynamic-pills (get-in db [:dynamic-pills :dynamic-pills])
-        active-dynamic-pills (filter #(get-in db [:dynamic-pills :states (:id %) :active?]) dynamic-pills)]
-    {:db         db
-     :dispatch-n
-     (concat
-      [[:map/update-map-view {:zoom zoom :center center}]
-       (when (and feature-location feature-leaflet-props)
-         [:map/feature-info-dispatcher feature-leaflet-props feature-location])
-       [:map/popup-closed]]
-      (mapv #(vector :map.layer/get-legend %) (filter identity legends-get))
-      (mapv #(vector :map.rich-layer/get-cql-filter-values %) (filter identity cql-get))
-      (mapv #(vector :dynamic-pill.region-control/get-values %) active-dynamic-pills))}))
-
 (defn re-boot
   "Identical to imas-seamap.events/re-boot, just triggers the private versions of
    the boot flow functions that don't load region reports and state of knowledge
@@ -96,40 +33,6 @@
      :dispatch   [:map/update-map-view (if (seq startup-layers) {:bounds (:bounding_box (first startup-layers))} {:zoom zoom :center center :bounds bounds})]
      :local-storage/remove
      {:name :seamap-app-state}}))
-
-(defn load-hash-state
-  [{:keys [db]} [_ hash-code]]
-  (let [db (merge-in db (nhatutils/parse-state hash-code))]
-    (merge
-     {:db db}
-     (when (and hash-code (not= hash-code "null"))
-       {:dispatch [:map/update-map-view (assoc (:map db) :instant? true)]}))))
-
-(defn create-save-state
-  "Like imas-seamap.events/create-save-state, but uses the NHAT version of
-   encode-state, which doesn't include state of knowledge, but does include the
-   current view (selections of model, scenario, seasonal data, and time period)."
-  [{:keys [db]} _]
-  (copy-text js/location.href)
-  (let [save-state-url (get-in db [:config :urls :save-state-url])]
-    {:http-xhrio [{:method          :post
-                   :uri             save-state-url
-                   :params          {:hashstate (nhatutils/encode-state db)}
-                   :format          (ajax/json-request-format)
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:create-save-state-success]
-                   :on-failure      [:create-save-state-failure]}]}))
-
-(defn maybe-autosave
-  "Like imas-seamap.events/maybe-autosave, but uses the NHAT version of
-   encode-state, which doesn't include state of knowledge, but does include the
-   current view (selections of model, scenario, seasonal data, and time period)."
-  [{{:keys [autosave?] :as db} :db} _]
-  (when autosave?
-    {:local-storage/set
-     {:name  :seamap-app-state
-      :value (nhatutils/encode-state db)}
-     :put-hash   ""}))
 
 (defn side-by-side-active?
   "Whether the side-by-side maps are currently active.

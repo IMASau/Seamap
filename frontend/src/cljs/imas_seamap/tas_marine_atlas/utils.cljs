@@ -3,12 +3,7 @@
 ;;; Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 (ns imas-seamap.tas-marine-atlas.utils
   (:require [imas-seamap.utils :refer [select-keys*]]
-            [imas-seamap.tas-marine-atlas.persisted-state :as persisted-state]
             #_[debux.cs.core :refer [dbg] :include-macros true]))
-
-;; Re-exported from the dependency-free namespace for existing callers.
-(def encode-state persisted-state/encode-state)
-(def parse-state  persisted-state/parse-state)
 
 (defn ajax-loaded-info
   "Returns db of all the info retrieved via ajax"

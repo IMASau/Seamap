@@ -5,24 +5,21 @@
   "Round-trip tests for the URL-hash / autosave encoding.
 
    `encode-state` writes a pruned app-db to a transit+base64 string;
-   `parse-state` reads one back through an allow-list (`filter-state`), which is
-   the only thing standing between a crafted URL and app-db, so it must stay an
-   explicit allow-list. There are three variants today (base, TMA, NHAT) that
-   differ only in which paths they persist; these tests pin each variant's path
-   set so that the planned move to feature-contributed paths (proposal section
-   7) can be checked against the current behaviour, and so a path can't fall
-   out of either list unnoticed."
+   `parse-state` reads one back through an allow-list of the paths the
+   deployment's features persist. That list is the only thing standing between a
+   crafted URL and app-db, so it must stay an explicit allow-list. These tests pin
+   each deployment's path set, check nothing outside it survives parsing, and
+   check that hashes written by the pre-feature-driven encoders still read."
   (:require [cljs.test :refer-macros [deftest testing is]]
-            [clojure.set :as set]
             [goog.crypt.base64 :as b64]
             [cognitect.transit :as t]
-            [imas-seamap.persisted-state :as utils]
-            [imas-seamap.tas-marine-atlas.persisted-state :as tma-utils]
-            [imas-seamap.natural-hazards-atlas.persisted-state :as nhat-utils]
+            [imas-seamap.persisted-state :as ps]
+            [imas-seamap.config.deployments :as deployments]
+            [imas-seamap.fixtures.legacy-hashes :as legacy]
             [imas-seamap.fixtures.production-hashes :as fixtures]))
 
 ;;; -----------------------------------------------------------------------------
-;;; A db with a value at every path any variant persists
+;;; A db with a value at every path any deployment persists
 ;;; -----------------------------------------------------------------------------
 
 (def layer-a {:id 101 :name "Layer A" :server_type :wms})
@@ -78,167 +75,149 @@
    :never-persisted :never})
 
 (def sample-as-encoded
-  "sample-db after the renames encode-state applies, i.e. what a lossless parse
-   must give back for the paths a variant persists."
+  "sample-db after the id substitutions encode-state applies, i.e. what a
+   lossless parse must give back for the paths a deployment persists."
   (-> sample-db
       (assoc-in [:map :active] [101 202])
       (assoc-in [:map :active-base] 7)
       (assoc-in [:story-maps :featured-map] 9)
       (assoc :legend-ids [101])
       (assoc :opacity-ids {101 40})
-      ;; NHAT snapshots the current time as the time to restore after load
+      ;; hazard-layers snapshots the current time as the time to restore after load
       (assoc-in [:display :load-time] 1600000000000)
       (assoc-in [:independent-map-state :map-2 :display :load-time] 1700000000000)))
 
 ;;; -----------------------------------------------------------------------------
-;;; Path sets
+;;; Expected path sets, per deployment
 ;;; -----------------------------------------------------------------------------
 
-(def common-paths
-  "Persisted by every variant."
-  [[:display :sidebar :selected] [:display :catalogue :main] [:display :left-drawer] [:display :left-drawer-tab]
-   [:display :right-sidebars] [:display :split-layer-range-value] [:display :split-layer-container-x]
-   [:filters :layers] [:transect :show?] [:transect :query] [:feature :location] [:feature :leaflet-props]
-   [:dynamic-pills :states] [:autosave?]
-   [:map :active] [:map :active-base] [:map :center] [:map :zoom] [:map :bounds] [:map :viewport-only?] [:map :rich-layers :states]
-   [:story-maps :featured-map] [:legend-ids] [:opacity-ids]])
+(def common-paths ps/base-paths)
+(def sok-paths     (:paths (ps/feature-contributions :feature/state-of-knowledge)))
+(def pinned-paths  (:paths (ps/feature-contributions :feature/pinned-legends)))
+(def time-paths    (:paths (ps/feature-contributions :feature/time-dimension)))
+(def sbs-paths     (:paths (ps/feature-contributions :feature/side-by-side-maps)))
+(def hazard-paths  (:paths (ps/feature-contributions :feature/hazard-layers)))
+(def all-feature-paths (concat sok-paths pinned-paths time-paths sbs-paths hazard-paths))
 
-(def sok-paths
-  [[:state-of-knowledge :boundaries :active-boundary] [:state-of-knowledge :boundaries :active-boundary-layer]
-   [:state-of-knowledge :boundaries :amp :active-network] [:state-of-knowledge :boundaries :amp :active-park]
-   [:state-of-knowledge :boundaries :amp :active-zone] [:state-of-knowledge :boundaries :amp :active-zone-iucn]
-   [:state-of-knowledge :boundaries :amp :active-zone-id]
-   [:state-of-knowledge :boundaries :imcra :active-provincial-bioregion] [:state-of-knowledge :boundaries :imcra :active-mesoscale-bioregion]
-   [:state-of-knowledge :boundaries :meow :active-realm] [:state-of-knowledge :boundaries :meow :active-province]
-   [:state-of-knowledge :boundaries :meow :active-ecoregion]
-   [:state-of-knowledge :statistics :habitat :show-layers?] [:state-of-knowledge :statistics :bathymetry :show-layers?]
-   [:state-of-knowledge :statistics :habitat-observations :show-layers?]])
-
-(def pinned-legend-paths [[:display :pinned-legends?] [:display :pinned-legends-scale]])
-(def current-time-path  [[:display :current-time]])
-
-(def current-view-keys [:selected-cmip-phase-id :selected-model-id :selected-scenario-id :selected-seasonal-data-id :is-historic? :selected-time-period-id])
-(def nhat-paths
-  (concat [[:display :load-time] [:display :side-by-side :active?] [:display :side-by-side :split-ratio]
-           [:independent-map-state :map-2 :display :current-time] [:independent-map-state :map-2 :display :load-time]]
-          (for [k current-view-keys] [:current-view k])
-          (for [k current-view-keys] [:independent-map-state :map-2 :current-view k])))
+(def expected
+  "What each deployment persists today. Differences from the per-deployment
+   encoders this replaced: Seamap Australia, Antarctica and the kiosk no longer
+   persist [:display :current-time] (no time dimension, so it was always nil);
+   the kiosk no longer persists pinned legends (no such feature)."
+  {:seamap-australia      (concat common-paths sok-paths pinned-paths)
+   :futures-of-seafood    (concat common-paths pinned-paths time-paths)
+   :seamap-antarctica     (concat common-paths pinned-paths)
+   :tmag-kiosk            common-paths
+   :tas-marine-atlas      (concat common-paths pinned-paths)
+   :natural-hazards-atlas (concat common-paths time-paths sbs-paths hazard-paths)})
 
 (def never-paths
-  "Must not come back from any variant: not persisted, or junk."
+  "Must not come back for any deployment: not persisted, or junk."
   [[:never-persisted] [:config] [:map :layers] [:map :rich-layers :rich-layers] [:layer-state] [:filters :other-layers]
    [:transect :habitat] [:feature :status] [:dynamic-pills :dynamic-pills] [:story-maps :featured-maps]
    [:state-of-knowledge :boundaries :amp :never] [:state-of-knowledge :statistics :habitat :results]
    [:display :sidebar :collapsed] [:display :catalogue :region] [:display :help-overlay] [:current-view :models]])
-
-(def variants
-  {:base {:encode utils/encode-state      :parse utils/parse-state
-          :persists (concat common-paths sok-paths pinned-legend-paths current-time-path)
-          :drops    nhat-paths}
-   :tma  {:encode tma-utils/encode-state  :parse tma-utils/parse-state
-          :persists (concat common-paths pinned-legend-paths)
-          :drops    (concat sok-paths current-time-path nhat-paths)}
-   :nhat {:encode nhat-utils/encode-state :parse nhat-utils/parse-state
-          :persists (concat common-paths current-time-path nhat-paths)
-          :drops    (concat sok-paths pinned-legend-paths)}})
 
 ;;; -----------------------------------------------------------------------------
 ;;; Helpers
 ;;; -----------------------------------------------------------------------------
 
 (defn leaf-paths
-  "Every path to a non-nil, non-map value in a nested map.
-
-   nil leaves are skipped because `filter-state` (via select-keys*) yields nil at
-   every allowed path that is absent from the hash, so a parsed state is dense
-   with nils and nil cannot be told apart from absent. (Note for section 7: when
-   such a state is merge-in'd into app-db a nil *scalar* overwrites the db value,
-   so an older hash lacking a path resets that path rather than leaving it be.)"
+  "Every path to a non-map value in a nested map."
   ([m] (leaf-paths m []))
   ([m prefix]
-   (cond
-     (and (map? m) (seq m)) (mapcat (fn [[k v]] (leaf-paths v (conj prefix k))) m)
-     (nil? m)               []
-     :else                  [prefix])))
+   (if (and (map? m) (seq m))
+     (mapcat (fn [[k v]] (leaf-paths v (conj prefix k))) m)
+     [prefix])))
 
-(defn under-allowed?
-  "Is `path` equal to, or nested under, one of `allowed`?"
-  [allowed path]
-  (some #(= % (take (count %) path)) allowed))
+(defn under-allowed? [allowed path]
+  (some #(= (vec %) (vec (take (count %) path))) allowed))
 
 (defn raw-hash
   "A hash built directly, bypassing encode-state, as an attacker would."
   [state]
   (b64/encodeString (t/write (t/writer :json) state)))
 
+(defn encode-for [id] (ps/encode-state (assoc sample-db :deployment-config (deployments/get-deployment id))))
+(defn parse-for  [id hash] (ps/parse-state hash (:features (deployments/get-deployment id))))
+
 ;;; -----------------------------------------------------------------------------
 ;;; Tests
 ;;; -----------------------------------------------------------------------------
 
-(deftest round-trip-per-variant
-  (doseq [[variant {:keys [encode parse persists drops]}] variants
-          :let [parsed (parse (encode sample-db))]]
-    (testing (str (name variant) ": every persisted path survives with its value")
+(deftest expected-paths-match-the-configs
+  (testing "every deployment's expected path set is what its features derive"
+    (doseq [[id paths] expected]
+      (is (= (set (map vec paths)) (set (map vec (ps/persisted-paths (:features (deployments/get-deployment id))))))
+          (name id)))))
+
+(deftest round-trip-per-deployment
+  (doseq [[id config] deployments/deployments
+          :let [persists (expected id)
+                drops    (remove (set (map vec persists)) (map vec all-feature-paths))
+                parsed   (parse-for id (encode-for id))]]
+    (testing (str (name id) ": every persisted path survives with its value")
       (doseq [path persists]
-        (is (= (get-in sample-as-encoded path) (get-in parsed path))
-            (str (name variant) " " path))))
-    (testing (str (name variant) ": paths it does not persist are absent")
+        (is (= (get-in sample-as-encoded path) (get-in parsed path)) (str (name id) " " (vec path)))))
+    (testing (str (name id) ": paths it does not persist are absent")
       (doseq [path (concat drops never-paths)]
-        (is (nil? (get-in parsed path)) (str (name variant) " should drop " path))))
-    (testing (str (name variant) ": nothing outside its persisted paths comes back")
+        (is (= ::absent (get-in parsed path ::absent)) (str (name id) " should drop " (vec path)))))
+    (testing (str (name id) ": nothing outside its persisted paths comes back, and nothing is nil-filled")
       (doseq [leaf (leaf-paths parsed)]
-        (is (under-allowed? persists leaf) (str (name variant) " unexpected " leaf))))))
+        (is (under-allowed? persists leaf) (str (name id) " unexpected " leaf))
+        (is (some? (get-in parsed leaf)) (str (name id) " nil at " leaf))))))
 
 (deftest encoding-is-stable
-  (testing "encoding the same db twice gives the same hash"
-    (doseq [[variant {:keys [encode]}] variants]
-      (is (= (encode sample-db) (encode sample-db)) (name variant)))))
+  (doseq [id (keys deployments/deployments)]
+    (is (= (encode-for id) (encode-for id)) (name id))))
 
 (deftest default-opacity-is-not-persisted
-  (let [parsed (utils/parse-state (utils/encode-state sample-db))]
-    (is (= {101 40} (:opacity-ids parsed)) "100% opacity (the default) is omitted")))
+  (is (= {101 40} (:opacity-ids (parse-for :seamap-australia (encode-for :seamap-australia))))))
 
 (deftest garbage-hashes-parse-to-empty
-  (doseq [[variant {:keys [parse]}] variants
-          bad ["" "not-base64!" (b64/encodeString "not transit") (raw-hash [1 2 3])]]
-    (is (map? (parse bad)) (str (name variant) " " (pr-str bad)))))
+  (doseq [bad ["" "not-base64!" (b64/encodeString "not transit") (raw-hash [1 2 3])]]
+    (is (map? (parse-for :seamap-australia bad)) (pr-str bad))))
+
+(deftest absent-paths-stay-absent
+  (testing "a hash carrying only some paths yields only those paths, not nils for the rest"
+    (is (= {:map {:zoom 3}} (parse-for :seamap-australia (raw-hash {:map {:zoom 3}}))))))
 
 (deftest crafted-hash-cannot-inject-unlisted-paths
   (let [evil {:never-persisted :evil
+              :config {:urls {:layer-url "http://evil.example/"}}
               :map {:layers [:evil] :active [101]}
               :display {:help-overlay :evil :left-drawer false}
-              :layer-state {:legend-shown :evil}}]
-    (doseq [[variant {:keys [parse]}] variants
-            :let [parsed (parse (raw-hash evil))]]
-      (testing (name variant)
+              :layer-state {:legend-shown :evil}
+              ;; a feature's paths are only allowed where the feature is on
+              :state-of-knowledge {:boundaries {:active-boundary :evil}}
+              :current-view {:selected-model-id :evil}}]
+    (doseq [id (keys deployments/deployments)
+            :let [parsed (parse-for id (raw-hash evil))]]
+      (testing (name id)
         (is (nil? (:never-persisted parsed)))
+        (is (nil? (:config parsed)) ":config must not pass the allow-list")
         (is (nil? (get-in parsed [:map :layers])))
         (is (nil? (get-in parsed [:display :help-overlay])))
         (is (nil? (:layer-state parsed)))
         (is (= [101] (get-in parsed [:map :active])) "allowed paths still come through")
-        (is (false? (get-in parsed [:display :left-drawer])))))))
+        (is (false? (get-in parsed [:display :left-drawer])))))
+    (is (= :evil (get-in (parse-for :seamap-australia (raw-hash evil)) [:state-of-knowledge :boundaries :active-boundary])) "SOK path allowed where SOK is on")
+    (is (nil? (get-in (parse-for :tas-marine-atlas (raw-hash evil)) [:state-of-knowledge])) "and dropped where it is off")
+    (is (nil? (get-in (parse-for :seamap-australia (raw-hash evil)) [:current-view])) "current view only on NHAT")))
 
-(deftest crafted-hash-cannot-replace-config
-  ;; `:config` was on the allow-list from a 2022 reset bugfix (ISA-297) although
-  ;; no encoder has ever written it. :merge-state deep-merges the parsed hash
-  ;; into app-db after :construct-urls has run, so a crafted URL could have
-  ;; replaced [:config :urls] and redirected API requests. Removed 2026-12-01;
-  ;; the URLs a deployment uses come only from the page's init arguments.
-  (doseq [[variant {:keys [parse]}] variants
-          :let [parsed (parse (raw-hash {:config {:urls {:layer-url "http://evil.example/"}}
-                                         :map {:zoom 3}}))]]
-    (testing (name variant)
-      (is (nil? (:config parsed)) ":config must not pass the allow-list")
-      (is (= 3 (get-in parsed [:map :zoom])) "the rest of the hash still parses"))))
+(deftest legacy-hashes-still-read
+  (testing "hashes written by the per-deployment encoders parse to the same values for every path still persisted"
+    (doseq [[variant {:keys [deployments hash]}] legacy/hashes
+            id deployments
+            :let [parsed (parse-for id hash)]]
+      (is (seq parsed) (str (name variant) " for " (name id)))
+      (doseq [path (expected id)]
+        (is (= (get-in sample-as-encoded path) (get-in parsed path)) (str (name variant) " " (name id) " " (vec path)))))))
 
 (deftest production-fixtures-still-parse
   (doseq [[deployment entries] fixtures/hashes
           {:keys [note hash]} entries
-          :let [parse (case deployment
-                        :tas-marine-atlas      tma-utils/parse-state
-                        :natural-hazards-atlas nhat-utils/parse-state
-                        utils/parse-state)
-                parsed (parse hash)]]
+          :let [parsed (parse-for deployment hash)]]
     (testing (str (name deployment) ": " note)
       (is (seq parsed) "fixture should decode to a non-empty state")
       (is (contains? parsed :map) "every shareable URL carries map state"))))

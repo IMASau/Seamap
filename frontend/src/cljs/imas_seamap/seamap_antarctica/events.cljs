@@ -6,7 +6,7 @@
             [imas-seamap.events :as events]
             [imas-seamap.utils :refer [copy-text merge-in ids->layers first-where]]
             [imas-seamap.map.utils :as mutils :refer [init-layer-legend-status init-layer-opacities rich-layer->displayed-layer]]
-            [imas-seamap.utils :refer [encode-state parse-state ajax-loaded-info]]
+            [imas-seamap.utils :refer [ajax-loaded-info]]
             #_[debux.cs.core :refer [dbg] :include-macros true]))
 
 (defn boot

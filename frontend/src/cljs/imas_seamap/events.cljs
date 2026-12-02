@@ -77,7 +77,7 @@
 (defn merge-state
   "Takes a hash-code and merges it into the current application state."
   [{:keys [db]} [_ hash-code]]
-  (let [parsed-state (-> (parse-state hash-code)
+  (let [parsed-state (-> (parse-state hash-code (get-in db [:deployment-config :features]))
                          (dissoc :story-maps))
         parsed-state (-> parsed-state
                          (update
@@ -164,7 +164,7 @@
 
 (defn load-hash-state
   [{:keys [db]} [_ hash-code]]
-  (let [db (merge-in db (parse-state hash-code))]
+  (let [db (merge-in db (parse-state hash-code (get-in db [:deployment-config :features])))]
     (merge
      {:db db}
      (when (and hash-code (not= hash-code "null"))

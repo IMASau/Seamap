@@ -25,17 +25,12 @@
 
 
 (def deployment-handlers
-  "Handlers this deployment registers over the base and feature handlers.
-
-   Boot flow and persisted state for data-in-region instead of state of knowledge,
-   a deployment-specific loading message, and a welcome dialogue that is shown on
-   every visit (no cookie). To become boot-flow, persisted-state and branding
-   contributions (proposal sections 6 and 7)."
+  "Handlers this deployment registers over the base and feature handlers: :boot
+   and :re-boot with TMA's own db; a welcome dialogue that is shown on every visit
+   (its close never sets the cookie); and :map/initialise-display, which also
+   requests the region controls of active dynamic pills."
   {:events
    {:boot                                 [tmaevents/boot (re-frame/inject-cofx :save-code) (re-frame/inject-cofx :hash-code) (re-frame/inject-cofx :local-storage/get [:seamap-app-state])]
-    :create-save-state                    [tmaevents/create-save-state]
-    :maybe-autosave                       [tmaevents/maybe-autosave]
-    :merge-state                          [tmaevents/merge-state]
     :re-boot                              [tmaevents/re-boot]
     :map/initialise-display               [tmaevents/show-initial-layers]
     :welcome-layer/close                  tmaevents/welcome-layer-close}})

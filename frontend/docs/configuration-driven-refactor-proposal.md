@@ -488,7 +488,9 @@ Proposal: core builds the flow from contributions, and features (or the deployme
 
 ### 7. Persisted State: URL Hash, Autosave, and Re-boot
 
-**New.** Three path lists define what survives a reload, and all three vary by deployment:
+**Implemented 2026-12-02** (Phase 4b step 3). `imas-seamap.persisted-state` now holds one `base-paths` list plus per-feature contributions (state of knowledge, pinned legends, time dimension, side-by-side maps, hazard layers, the last also contributing the load-time snapshot as a `:before-encode` step). `encode-state` reads the features from `[:deployment-config :features]`; `parse-state` takes them as an argument. The same list is both what is written and the allow-list on read. Absent paths are now left absent rather than nil-filled, so an older hash no longer resets state it did not carry. The TMA and NHAT variants, and the `create-save-state`, `maybe-autosave`, `merge-state` and `load-hash-state` overrides that existed only to call them, are deleted; TMA's and NHAT's `merge-state` copies had also missed a nil-filter fix the base one gained. The kiosk and NHAT now pass their config to `:boot`, which also fixes a regression from step 2: without the config they had been getting base-only boot requests (no story maps for the kiosk, no current-view data for NHAT) and local smoke tests missed it because WordPress was not running. Behaviour changes, pinned in `persisted_state_test.cljs`: Seamap Australia, Antarctica and the kiosk no longer persist `[:display :current-time]` (always nil without a time dimension) and the kiosk no longer persists pinned-legend settings (no such feature). `fixtures/legacy_hashes.cljs` holds hashes written by the old encoders; the test checks they still parse to the same values.
+
+Three path lists defined what survived a reload, and all three varied by deployment:
 
 | List | Core location | Used by | NHAT difference |
 |------|---------------|---------|-----------------|
@@ -598,7 +600,7 @@ Still hard-coded despite having a subscription: the welcome dialogue (title, bod
 
 1. ~~Handler registry with ordered override (section 5).~~ Done 2026-11-16; see section 5 and `scripts/handler-diff.clj`.
 2. ~~Boot flow from contributions (section 6).~~ Done 2026-12-01; `scripts/boot-diff.clj`.
-3. Persisted-state contributions (section 7). ~~Hash round-trip test first~~ (done 2026-12-01); production hash fixtures still to capture.
+3. ~~Persisted-state contributions (section 7).~~ Done 2026-12-02; production hash fixtures still worth capturing as an extra guard.
 4. Displayed-layer resolver registry; remove NHAT's three resolution overrides.
 5. Move NHAT onto the unified layout with `:map :map/side-by-side`.
 
@@ -661,10 +663,8 @@ src/cljs/imas_seamap/
 │   ├── registry.cljs         ✓ Feature-based handler registration with ordered override (section 5)
 │   └── merge.cljs            ✓ Pure merge logic (unit tested)
 ├── boot.cljc                 ✓ Boot flow, requests and urls from feature contributions (section 6)
-├── persisted_state.cljs      ✓ encode-state / filter-state / parse-state (pure move 2026-12-01; contributions still to do, section 7)
+├── persisted_state.cljs      ✓ feature-driven encode-state / parse-state (section 7)
 ├── state_paths.cljs          ✓ select-keys*, merge-in, independent-map-state helpers (dependency-free)
-├── tas_marine_atlas/persisted_state.cljs        ✓
-├── natural_hazards_atlas/persisted_state.cljs   ✓
 ├── state_of_knowledge/registry.cljs      ✓
 ├── story_maps/registry.cljs              ✓
 ├── tas_marine_atlas/registry.cljs        ✓ :feature/data-in-region
@@ -676,7 +676,8 @@ test/cljs/imas_seamap/
 ├── config_test.cljs          ✓
 ├── handlers_merge_test.cljs  ✓
 ├── boot_test.cljs            ✓
-├── persisted_state_test.cljs ✓ hash round-trip per variant, allow-list and injection checks
+├── persisted_state_test.cljs ✓ hash round-trip per deployment, allow-list, injection and legacy-hash checks
+├── fixtures/legacy_hashes.cljs ✓ hashes from the pre-feature-driven encoders
 └── fixtures/production_hashes.cljs ✓ (empty: production hashes still to capture)
 
 scripts/
@@ -687,7 +688,7 @@ scripts/
 ## Files to Eventually Remove
 
 After full migration:
-- `tas_marine_atlas/core.cljs`, `tas_marine_atlas/db.cljs`, most of `tas_marine_atlas/events.cljs` (`views.cljs` reduced to the data-in-region drawer 2026-10-19)
+- `tas_marine_atlas/core.cljs`, `tas_marine_atlas/db.cljs`, `tas_marine_atlas/utils.cljs` (now only `ajax-loaded-info`); `events.cljs` keeps only the data-in-region and welcome handlers (`views.cljs` reduced to the data-in-region drawer 2026-10-19)
 - `seamap_antarctica/core.cljs`, `seamap_antarctica/db.cljs`, `seamap_antarctica/events.cljs` (`views.cljs` and `map/views.cljs` removed 2026-10-19)
 - `futuresofseafood/core.cljs` (`views.cljs`, `map/views.cljs` removed 2026-10-19; `events.cljs` removed 2026-12-01)
 - `tmag_kiosk/core.cljs`, `tmag_kiosk/views.cljs`, `tmag_kiosk/map/views.cljs` (`events.cljs` removed 2026-12-01)
@@ -980,7 +981,7 @@ This approach means:
 2. ~~Add NHAT and kiosk configs to `deployments.cljs` and reconcile the TMA config with its code.~~ Done 2026-10-19, along with Antarctica and FoS reconciliation and the `all-features` set.
 3. ~~Add a shadow-cljs test build.~~ Done; `npx shadow-cljs compile test && node out/test.js`. The hash round-trip test (Testing Strategy) is still to write before Phase 4b touches persisted state.
 4. ~~Finish Phase 4 for Seamap Australia~~ (done 2026-10-19), then the kiosk.
-5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. ~~Hash round-trip test~~ and ~~boot-flow contributions~~ done 2026-12-01. Next: capture production hash fixtures, then persisted-state contributions (section 7).
+5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. ~~Hash round-trip test~~ and ~~boot-flow contributions~~ done 2026-12-01; ~~persisted-state contributions~~ done 2026-12-02. Next: the displayed-layer resolver (Phase 4b step 4), then NHAT onto the unified layout.
 
 ---
 

@@ -7,7 +7,7 @@
             [imas-seamap.events :as events]
             [imas-seamap.utils :refer [copy-text merge-in ids->layers first-where]]
             [imas-seamap.map.utils :as mutils :refer [init-layer-legend-status init-layer-opacities rich-layer->displayed-layer]]
-            [imas-seamap.tas-marine-atlas.utils :refer [encode-state parse-state ajax-loaded-info]]
+            [imas-seamap.tas-marine-atlas.utils :refer [ajax-loaded-info]]
             [imas-seamap.blueprint :as b]
             [reagent.core :as r]
             #_[debux.cs.core :refer [dbg] :include-macros true]))
@@ -16,65 +16,6 @@
   "imas-seamap.events/boot with this deployment's db."
   [cofx event]
   (events/boot* db/default-db cofx event))
-
-(defn merge-state
-  "Takes a hash-code and merges it into the current application state."
-  [{:keys [db]} [_ hash-code]]
-  (let [parsed-state (-> (parse-state hash-code)
-                         (dissoc :story-maps))
-        parsed-state (-> parsed-state
-                         (update
-                          :display
-                          dissoc
-                          :left-drawer ; discard the left drawer open/closed state
-                          :right-sidebars) ; discard the right sidebar state
-                         (cond->
-                          (not (get-in parsed-state [:display :left-drawer])) ; if the left drawer was closed, then discard the tab state
-                           (update :display dissoc :left-drawer-tab)))
-        db           (merge-in db parsed-state)
-        {:keys [active active-base zoom center]} (:map db)
-        startup-layers (get-in db [:map :keyed-layers :startup] [])
-
-        active-layers (if active
-                        (vec (ids->layers active (get-in db [:map :layers])))
-                        startup-layers)
-        active-base   (->> (get-in db [:map :grouped-base-layers]) (filter (comp #(= active-base %) :id)) first)
-        db            (-> db
-                          (assoc-in [:map :active-layers] active-layers)
-                          (assoc-in [:map :active-base-layer] active-base))
-
-        {:keys [opacity-ids]} db
-        layers        (get-in db [:map :layers])
-        ctx           (mutils/db->ctx db)
-        legends-shown (init-layer-legend-status layers active) ; get legends for all active layers - needed so legends can display in the pinned legends panel when the app loads
-        legends-get   (concat
-                       (map #(rich-layer->displayed-layer % ctx) legends-shown) ; displayed layers to get legends for
-                       (filter identity (map #(mutils/rich-layer->side-by-side-views-selected-layer % ctx) legends-shown))) ; get legends for any side-by-side views
-        db            (-> db
-                          (assoc-in [:layer-state :legend-shown] legends-shown)
-                          (assoc-in [:layer-state :opacity] (init-layer-opacities layers opacity-ids)))
-
-        feature-location      (get-in db [:feature :location])
-        feature-leaflet-props (get-in db [:feature :leaflet-props])
-        rich-layers (get-in db [:map :rich-layers :rich-layers])
-        cql-get
-        (->>
-         active ; get CQL filters for all applicable active layers
-         (mapv #(get-in db [:map :rich-layers :layer-lookup %]))
-         (mapv (fn [id] (first-where #(= (:id %) id) rich-layers))))
-
-        dynamic-pills (get-in db [:dynamic-pills :dynamic-pills])
-        active-dynamic-pills (filter #(get-in db [:dynamic-pills :states (:id %) :active?]) dynamic-pills)]
-    {:db         db
-     :dispatch-n
-     (concat
-      [[:map/update-map-view {:zoom zoom :center center}]
-       (when (and feature-location feature-leaflet-props)
-         [:map/feature-info-dispatcher feature-leaflet-props feature-location])
-       [:map/popup-closed]]
-      (mapv #(vector :map.layer/get-legend %) (filter identity legends-get))
-      (mapv #(vector :map.rich-layer/get-cql-filter-values %) (filter identity cql-get))
-      (mapv #(vector :dynamic-pill.region-control/get-values %) active-dynamic-pills))}))
 
 (defn re-boot [{:keys [db]} _]
   (let [db (merge-in db/default-db (ajax-loaded-info db))
@@ -92,24 +33,6 @@
 
 (defn welcome-layer-close [db _]
   (assoc-in db [:display :welcome-overlay] false))
-
-(defn create-save-state [{:keys [db]} _]
-  (copy-text js/location.href)
-  (let [save-state-url (get-in db [:config :urls :save-state-url])]
-    {:http-xhrio [{:method          :post
-                   :uri             save-state-url
-                   :params          {:hashstate (encode-state db)}
-                   :format          (ajax/json-request-format)
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:create-save-state-success]
-                   :on-failure      [:create-save-state-failure]}]}))
-
-(defn maybe-autosave [{{:keys [autosave?] :as db} :db} _]
-  (when autosave?
-    {:local-storage/set
-     {:name  :seamap-app-state
-      :value (encode-state db)}
-     :put-hash   ""}))
 
 (defn show-initial-layers
   "Figure out the highest priority layer, and display it"

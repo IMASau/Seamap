@@ -124,7 +124,10 @@
    is now driven by imas-seamap.boot from the deployment's features (checked by
    scripts/boot-diff.clj). FoS and the kiosk also used the base db, so their
    boot/re-boot copies were identical to the base ones."
-  #{:boot :initialise-layers :construct-urls :re-boot :ui/show-loading})
+  #{:boot :initialise-layers :construct-urls :re-boot :ui/show-loading
+    ;; 2026-12-02: persisted-state copies (differing only in which encoder/parser
+    ;; they called) replaced by the shared handlers over imas-seamap.persisted-state
+    :create-save-state :maybe-autosave :merge-state :load-hash-state})
 (defn allowed-changed-for [id kind k]
   (or (allowed-changed [id kind k])
       (when (and (= kind :events) (boot-handlers k)) "deployment copy replaced by the shared, feature-driven boot handler")))

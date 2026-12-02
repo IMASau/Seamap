@@ -27,8 +27,8 @@
   nil)
 
 (def deployment-id :tmag-kiosk)
-;; This deployment does not yet boot with its config (see the proposal's Phase 4):
-;; the config is read here only for the feature set that selects its handlers.
+;; The kiosk boots with its config (features drive its handlers, boot requests and
+;; persisted state) but still renders its own layout; see the proposal's Phase 4.
 
 (defonce root (delay (createRoot (gdom/getElement "app"))))
 
@@ -58,6 +58,6 @@
 
 (defn ^:export init [api-url-base media-url-base wordpress-url-base img-url-base]
   (registry/register-for-deployment! (deployments/get-deployment deployment-id) deployment-handlers)
-  (re-frame/dispatch-sync [:boot api-url-base media-url-base wordpress-url-base img-url-base])
+  (re-frame/dispatch-sync [:boot api-url-base media-url-base wordpress-url-base img-url-base (deployments/get-deployment deployment-id)])
   (dev-setup)
   (mount-root))

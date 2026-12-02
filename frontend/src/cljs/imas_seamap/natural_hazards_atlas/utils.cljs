@@ -4,12 +4,7 @@
 (ns imas-seamap.natural-hazards-atlas.utils
   (:require [clojure.string :as string]
             [imas-seamap.utils :as utils :refer [select-keys* first-where]]
-            [imas-seamap.map.utils :as map-utils]
-            [imas-seamap.natural-hazards-atlas.persisted-state :as persisted-state]))
-
-;; Re-exported from the dependency-free namespace for existing callers.
-(def encode-state persisted-state/encode-state)
-(def parse-state  persisted-state/parse-state)
+            [imas-seamap.map.utils :as map-utils]))
 
 (defn ajax-loaded-info
   "Returns db of all the info retrieved via ajax"
