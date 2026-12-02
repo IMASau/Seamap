@@ -143,7 +143,15 @@
 ;; be longer, and made smaller for the web.
 (def attract-video-url "https://data.imas.utas.edu.au/kiosk/app_files/attract.mp4")
 
-(defn boot [{:keys [save-code hash-code] {:keys [seamap-app-state]} :local-storage/get} [_ api-url-base media-url-base wordpress-url-base img-url-base]]
+;; Seamap's autosave keeps the map in localStorage (`seamap-app-state`) and
+;; boots from it. The kiosk does neither: every visit starts at the home map.
+;; Save states carry `:autosave?`, so `merge-state` would switch it on in the kiosk, 
+;; and the admin page, on the same origin, writes the same key. So `boot` doesn't read it, and
+;; `maybe-autosave` is a no-op. Nor is the key removed: it's the admin page's
+;; (its autosaved view), and the kiosk ignores it.
+(defn maybe-autosave [db _] db)
+
+(defn boot [{:keys [save-code hash-code]} [_ api-url-base media-url-base wordpress-url-base img-url-base]]
   {:db         (-> db/default-db
                    (assoc-in [:config :url-base]
                              {:api-url-base       api-url-base
@@ -158,7 +166,6 @@
    :async-flow (cond ; Choose async boot flow based on what information we have for the DB:
                  (seq save-code)    (boot-flow-save-state save-code)    ; A shortform save-code that can be used to query for a hash-code
                  (seq hash-code)    (boot-flow-hash-state hash-code)    ; A hash-code that can be decoded into th DB's initial state
-                 (seq seamap-app-state) (boot-flow-hash-state seamap-app-state) ; Same as hash-code, except that we use the one stored in local storage
                  :else              (boot-flow))                       ; No information, so we start with an empty DB
    ;; Stories don't depend on the layer catalogue, so load them alongside it;
    ;; this also starts the refresh loop.
@@ -192,9 +199,7 @@
     (cond-> {:db         db
              :dispatch-n [[:map/update-map-view (assoc (home-view db) :instant? true)]
                           ;; Anything new since the last warm-up (eg refreshed stories)
-                          [:kiosk/warm-up]]
-             :local-storage/remove
-             {:name :seamap-app-state}}
+                          [:kiosk/warm-up]]}
       ;; Before it's moved home (the limits might have grown to take in a step
       ;; outside them).
       (get-in db [:map :leaflet-map])

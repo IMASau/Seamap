@@ -112,7 +112,7 @@
     :url-base                             subs/url-base}
 
    :events
-   {:boot                                 [tkevents/boot (re-frame/inject-cofx :save-code) (re-frame/inject-cofx :hash-code) (re-frame/inject-cofx :local-storage/get [:seamap-app-state])]
+   {:boot                                 [tkevents/boot (re-frame/inject-cofx :save-code) (re-frame/inject-cofx :hash-code)]
     :construct-urls                       events/construct-urls
     :merge-state                          [events/merge-state]
     :re-boot                              [tkevents/re-boot]
@@ -140,7 +140,7 @@
     :create-save-state-success            [events/create-save-state-success]
     :create-save-state-failure            [events/create-save-state-failure]
     :toggle-autosave                      [events/toggle-autosave]
-    :maybe-autosave                       [events/maybe-autosave]
+    :maybe-autosave                       tkevents/maybe-autosave
     :info/show-message                    [events/show-message]
     :info/clear-message                   events/clear-message
     :transect/query                       [events/transect-query]

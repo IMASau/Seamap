@@ -318,6 +318,12 @@ what's still open. Keep it current: update it in the same change as the code it 
 - Offline operation is out of scope. Resilience to outages after warm-up is best effort.
 - The app returns to the attract screen after inactivity without reloading, so the session
   (and the caches) live for days.
+- Every load starts at the home map. Seamap's autosave (the map kept in localStorage as
+  `seamap-app-state`, and booted from) is off in the kiosk: `boot` doesn't read it and
+  `maybe-autosave` is a no-op. Save states carry `:autosave?` which `merge-state` would 
+  otherwise switch on, so a reload showed the last step's layers at home; 
+  and the admin page, on the same origin, writes the same key. The kiosk leaves the
+  key alone: it's the admin page's autosaved view.
 - Before a visitor taps Start exploring, everything every story needs should be cached. A
   story's first flight is decoded when its intro card opens, while the visitor reads it,
   rather than every story's being held decoded at home.
