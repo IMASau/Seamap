@@ -3,8 +3,7 @@
 ;;; Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 (ns imas-seamap.natural-hazards-atlas.utils
   (:require [clojure.string :as string]
-            [imas-seamap.utils :as utils :refer [select-keys* first-where]]
-            [imas-seamap.map.utils :as map-utils]))
+            [imas-seamap.utils :as utils :refer [select-keys* first-where]]))
 
 (defn ajax-loaded-info
   "Returns db of all the info retrieved via ajax"
@@ -140,65 +139,25 @@
             (= (:is_historical dataset) is-historic?)))
      datasets)))
 
-; Extracted function from a sub so that it can be used (sparingly) in events.
-(defn layer-displayed-layers-lookup
-  "A lookup map of the raw (catalogue) layer to what layers should actually be
-   displayed on the map.
-
-   Overrides the `imas-seamap.map.subs/layer-displayed-layers-lookup` to grab the
-   server URL and layer_name from whatever hazard layer dataset is selected by the
-   current view."
-  [layers rich-layer-fn hazard-layers selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?]
+(defn resolve-hazard-layers
+  "Displayed-layer resolver for hazard layers (see imas-seamap.map.resolvers):
+   where a displayed layer is a hazard layer, take the server URL, layer name and
+   colour-scale range from the dataset selected by the current view."
+  [lookup [hazard-layers selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?]]
   (let [hazard-layers (set hazard-layers)]
-    (->>
-     (map-utils/layer-displayed-layers-lookup layers rich-layer-fn)
-     (reduce-kv
-      (fn [m layer displayed-layer]
-        (if (hazard-layers displayed-layer)
-          ; If the layer is a hazard layer, then override the server URL and layer_name with the values from the selected hazard layer dataset.
-          (let [hazard-layer-dataset (hazard-layer-dataset displayed-layer selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?)
-                displayed-layer
-                (-> displayed-layer
-                    (assoc :server_url (:server_url hazard-layer-dataset))
-                    (assoc :layer_name (:layer_name hazard-layer-dataset))
-                    (assoc :style (str "default-scalar/" (get-in displayed-layer [:hazardlayer :color_palette])))
-                    (assoc-in [:hazardlayer :color_scale_range_min] (:color_scale_range_min hazard-layer-dataset))
-                    (assoc-in [:hazardlayer :color_scale_range_max] (:color_scale_range_max hazard-layer-dataset)))]
-            (assoc m layer displayed-layer))
-          (assoc m layer displayed-layer)))
-      {}))))
-
-;; Proof-of-concept for having separate information in map B
-(defn layer-displayed-layers-lookup-map-b
-  [layers rich-layer-fn hazard-layers selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?]
-  (let [hazard-layers (set hazard-layers)]
-    (->>
-     (map-utils/layer-displayed-layers-lookup layers rich-layer-fn)
-     (reduce-kv
-      (fn [m layer displayed-layer]
-        (if (hazard-layers displayed-layer)
-            ; If the layer is a hazard layer, then override the server URL and layer_name with the values from the selected hazard layer dataset.
-          (let [hazard-layer-dataset (hazard-layer-dataset displayed-layer selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?)
-                displayed-layer
-                (-> displayed-layer
-                    (assoc-in [:server_url] (:server_url hazard-layer-dataset))
-                    (assoc-in [:layer_name] (:layer_name hazard-layer-dataset))
-                    (assoc-in [:hazardlayer :color_scale_range_min] (:color_scale_range_min hazard-layer-dataset))
-                    (assoc-in [:hazardlayer :color_scale_range_max] (:color_scale_range_max hazard-layer-dataset)))]
-            (assoc m layer displayed-layer))
-          (assoc m layer displayed-layer)))
-      {}))))
-
-; TODO: Refactor so that `db` isn't a necessary argument
-(defn displayed-layers-under-point
-  "From the list of visible layers on the map, get the layers displayed on the map
-   under the current point.
-
-   The current point can matter for things like split view layers."
-  [visible-layers layer-displayed-layers-lookup point db]
-  (map
-   #(get layer-displayed-layers-lookup %)
-   (map-utils/displayed-layers-under-point visible-layers point db)))
+    (reduce-kv
+     (fn [m layer displayed-layer]
+       (if (hazard-layers displayed-layer)
+         (let [dataset (hazard-layer-dataset displayed-layer selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?)]
+           (assoc m layer
+                  (-> displayed-layer
+                      (assoc :server_url (:server_url dataset))
+                      (assoc :layer_name (:layer_name dataset))
+                      (assoc :style (str "default-scalar/" (get-in displayed-layer [:hazardlayer :color_palette])))
+                      (assoc-in [:hazardlayer :color_scale_range_min] (:color_scale_range_min dataset))
+                      (assoc-in [:hazardlayer :color_scale_range_max] (:color_scale_range_max dataset)))))
+         (assoc m layer displayed-layer)))
+     {} lookup)))
 
 (defn time-in-range?
   "Is the given time (in ms) in the given range of years"

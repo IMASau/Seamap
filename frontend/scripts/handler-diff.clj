@@ -130,6 +130,8 @@
     :create-save-state :maybe-autosave :merge-state :load-hash-state})
 (defn allowed-changed-for [id kind k]
   (or (allowed-changed [id kind k])
+      (when (= [kind k] [:subs :map.layer/displayed-layers-lookup])
+        "2026-12-02: one signals-fn form that consults the displayed-layer resolvers (NHAT's override became a registered resolver)")
       (when (and (= kind :events) (boot-handlers k)) "deployment copy replaced by the shared, feature-driven boot handler")))
 
 (def failures (atom 0))

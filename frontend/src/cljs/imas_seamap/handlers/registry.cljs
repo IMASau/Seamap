@@ -137,8 +137,7 @@
                                            :<- [:map.layer/displayed-layers-lookup]
                                            :<- [:map.layer/legend]
                                            msubs/layer-visible-layers-legends]
-    :map.layer/displayed-layers-lookup    [:<- [::msubs/enhanced-rich-layers]
-                                           :<- [:dbsubs.map/layers]
+    :map.layer/displayed-layers-lookup    [msubs/layer-displayed-layers-lookup-signals
                                            msubs/layer-displayed-layers-lookup]
     :map.layer.selection/info             msubs/layer-selection-info
     :map.feature/info                     subs/feature-info

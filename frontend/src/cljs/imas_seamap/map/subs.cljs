@@ -5,6 +5,7 @@
   (:require
    [clojure.set :as set]
    [re-frame.core :as rf]
+   [imas-seamap.map.resolvers :as resolvers]
    [imas-seamap.map.utils :as map-utils :refer [enhance-rich-layer
                                                 enhanced->cql-filter
                                                 has-time-dimension?
@@ -257,17 +258,29 @@
 ; 'map-layers' sub above. This sub is part of a new strategy to break up the
 ; monolothic sub into smaller subs that are easier to manage and take advantage of
 ; the the re-frame subscription DAG.
+(defn layer-displayed-layers-lookup-signals
+  "Signals for layer-displayed-layers-lookup: the rich-layer data and the layers,
+   plus whatever the active displayed-layer resolvers need (see
+   imas-seamap.map.resolvers), which may depend on the map id."
+  [[_ map-id]]
+  (let [features @(rf/subscribe [:feature/all])]
+    (into [(rf/subscribe [::enhanced-rich-layers])
+           (rf/subscribe [:dbsubs.map/layers])
+           (rf/subscribe [:feature/all])]
+          (map rf/subscribe (resolvers/signals features map-id)))))
+
 (defn layer-displayed-layers-lookup
   "A lookup map of the raw (catalogue) layer to what layers should actually be
-   displayed on the map.
-   Signals: [::enhanced-rich-layers, :dbsubs.map/layers].
+   displayed on the map: a rich layer's selected view, then whatever the active
+   resolvers decide (e.g. the hazard dataset for the current view).
    Note: still keyed by whole layer maps for compatibility with existing
    consumers; id-keying comes with Phase B of the rich-layers refactor."
-  [[{:keys [by-layer-id]} layers] _]
-  (reduce
-   (fn [acc {:keys [id] :as layer}]
-     (assoc acc layer (or (get-in by-layer-id [id :displayed-layer]) layer)))
-   {} layers))
+  [[{:keys [by-layer-id]} layers features & resolver-inputs] [_ map-id]]
+  (-> (reduce
+       (fn [acc {:keys [id] :as layer}]
+         (assoc acc layer (or (get-in by-layer-id [id :displayed-layer]) layer)))
+       {} layers)
+      (resolvers/apply-resolvers features map-id resolver-inputs)))
 
 (defn rich-layers-side-by-side-views
   "Enhanced rich layers that are currently active and have side-by-side views

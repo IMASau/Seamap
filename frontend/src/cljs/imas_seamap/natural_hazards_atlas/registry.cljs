@@ -7,8 +7,32 @@
    subs, and the core handlers NHAT replaces so hazard layers resolve to the
    dataset for the current view. Registered after :feature/time-dimension and
    :feature/side-by-side-maps, whose time and active? handlers it overrides."
-  (:require [imas-seamap.natural-hazards-atlas.events :as nhatevents]
-            [imas-seamap.natural-hazards-atlas.subs :as nhasubs]))
+  (:require [imas-seamap.map.resolvers :as resolvers]
+            [imas-seamap.natural-hazards-atlas.events :as nhatevents]
+            [imas-seamap.natural-hazards-atlas.subs :as nhasubs]
+            [imas-seamap.natural-hazards-atlas.utils :as nhatutils]))
+
+;; Hazard layers display the dataset selected by the current view (CMIP phase,
+;; model, scenario, season, historic or projected), per map. Applied by the shared
+;; displayed-layer lookup wherever :feature/hazard-layers is enabled.
+(resolvers/register!
+ {:id      :hazard-layers
+  :feature :feature/hazard-layers
+  :signals (fn [map-id]
+             [[:map.layers/hazard-layers]
+              [:current-view/selected-cmip-phase map-id]
+              [:current-view/selected-model map-id]
+              [:current-view/selected-scenario map-id]
+              [:current-view/selected-seasonal-data map-id]
+              [:current-view/is-historic? map-id]])
+  :inputs  (fn [db map-id]
+             [(nhatutils/hazard-layers (get-in db [:map :layers]))
+              (nhatutils/current-view-selected-cmip-phase db map-id)
+              (nhatutils/current-view-selected-model db map-id)
+              (nhatutils/current-view-selected-scenario db map-id)
+              (nhatutils/current-view-selected-seasonal-data db map-id)
+              (nhatutils/current-view-is-historic? db map-id)])
+  :resolve nhatutils/resolve-hazard-layers})
 
 (def handlers
   {:subs
@@ -46,10 +70,11 @@
     :map.layers/filtered-hazard-layers    [:<- [:map/layers] :<- [:map.layers/hazard-layers] nhasubs/filtered-hazard-layers]
     :map.layers/filtered-supporting-layers [:<- [:map/layers] :<- [:map.layers/supporting-layers] nhasubs/filtered-supporting-layers]
 
-    ;; Overrides of base / time-dimension handlers
+    ;; Overrides of base / time-dimension handlers (hazard layers resolve to their
+    ;; current-view dataset through the displayed-layer resolver registered below,
+    ;; not by overriding :map.layer/displayed-layers-lookup)
     :map.layer/legend                     nhasubs/layer-legends
-    :map.layer/displayed-layers-lookup    [nhasubs/layer-displayed-layers-lookup-signals
-                                           nhasubs/layer-displayed-layers-lookup]}
+}
 
    :events
    {;; Added

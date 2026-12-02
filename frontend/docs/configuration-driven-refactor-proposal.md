@@ -412,7 +412,7 @@ Requirements learned from `develop`:
 3. **Most overrides should become extension points.** NHAT's overrides exist for four reasons; three of them can be hooks in core rather than copies of the handler:
    - *Boot sequence* (`:boot`, `:re-boot`, `:initialise-layers`, `:construct-urls`, `:load-hash-state`, `:merge-state`): section 6.
    - *Persisted-state shape* (`:create-save-state`, `:maybe-autosave`, `:merge-state`, `:re-boot`): section 7.
-   - *Displayed-layer resolution* (`:map.layer/displayed-layers-lookup`, `:map/feature-info-dispatcher`, `:map.layer/download`): make layer-to-displayed-layer resolution one function in `map/utils.cljs` that consults a resolver registry (or a multimethod on layer kind). NHAT registers one resolver for `:hazardlayer` layers and the three overrides disappear.
+   - *Displayed-layer resolution* (`:map.layer/displayed-layers-lookup`, `:map/feature-info-dispatcher`, `:map.layer/download`): **done 2026-12-02** (Phase 4b step 4). `imas-seamap.map.resolvers` is a registry of resolvers, each tied to a feature and declaring the subscriptions (for the lookup subscription) and db readers (for events) its inputs come from, plus a function from lookup to lookup. The shared lookup, both as the `:map.layer/displayed-layers-lookup` subscription (now a signals-fn whose signals depend on the active resolvers and the map id) and as `map-utils/displayed-layers-lookup` for events, applies every resolver whose feature the deployment enables. NHAT registers one resolver for hazard layers; its lookup-subscription override is gone, and its download and feature-info overrides now call the shared resolution instead of carrying their own. Those two overrides remain, smaller: download because NHAT downloads the *displayed* layer where base downloads the catalogue layer (a product decision not to change here), feature-info because it queries two maps (Phase 6). Resolvers register at namespace load, which happens for every deployment because the handler registry requires all feature modules, so a resolver is gated on its feature being enabled, not on being loaded.
    - *Behavioural rules* (`:map/add-layer` "only one hazard layer active", `:map.time/current-time` "pause at the end"): leave as overrides. They are genuinely NHAT behaviour.
 4. **Subs registered outside the map are fine.** `:dbsubs/*` and `::msubs/*` are registered at load; the feature registry only needs to own the public `:map/...`, `:sok/...` style keys.
 5. **The no-op `:sok/boundary-layer-filter` goes away** now that `catalogue-layers` gates the subscription on `:feature/state-of-knowledge`.
@@ -601,7 +601,7 @@ Still hard-coded despite having a subscription: the welcome dialogue (title, bod
 1. ~~Handler registry with ordered override (section 5).~~ Done 2026-11-16; see section 5 and `scripts/handler-diff.clj`.
 2. ~~Boot flow from contributions (section 6).~~ Done 2026-12-01; `scripts/boot-diff.clj`.
 3. ~~Persisted-state contributions (section 7).~~ Done 2026-12-02; production hash fixtures still worth capturing as an extra guard.
-4. Displayed-layer resolver registry; remove NHAT's three resolution overrides.
+4. ~~Displayed-layer resolver registry.~~ Done 2026-12-02; NHAT's lookup override removed, its download and feature-info overrides reduced to call the shared resolution.
 5. Move NHAT onto the unified layout with `:map :map/side-by-side`.
 
 ### Phase 5: Consolidate Entry Points (Higher Risk)
@@ -669,6 +669,8 @@ src/cljs/imas_seamap/
 ├── story_maps/registry.cljs              ✓
 ├── tas_marine_atlas/registry.cljs        ✓ :feature/data-in-region
 ├── natural_hazards_atlas/registry.cljs   ✓ :feature/hazard-layers handlers (boot and persisted-state contributions to come)
+├── map/
+│   └── resolvers.cljs        ✓ displayed-layer resolver registry (section 5, step 4)
 └── views/
     └── layout.cljs             Unified slot-based layout (section 3)
 
@@ -676,6 +678,7 @@ test/cljs/imas_seamap/
 ├── config_test.cljs          ✓
 ├── handlers_merge_test.cljs  ✓
 ├── boot_test.cljs            ✓
+├── map_resolvers_test.cljs   ✓
 ├── persisted_state_test.cljs ✓ hash round-trip per deployment, allow-list, injection and legacy-hash checks
 ├── fixtures/legacy_hashes.cljs ✓ hashes from the pre-feature-driven encoders
 └── fixtures/production_hashes.cljs ✓ (empty: production hashes still to capture)
@@ -981,7 +984,7 @@ This approach means:
 2. ~~Add NHAT and kiosk configs to `deployments.cljs` and reconcile the TMA config with its code.~~ Done 2026-10-19, along with Antarctica and FoS reconciliation and the `all-features` set.
 3. ~~Add a shadow-cljs test build.~~ Done; `npx shadow-cljs compile test && node out/test.js`. The hash round-trip test (Testing Strategy) is still to write before Phase 4b touches persisted state.
 4. ~~Finish Phase 4 for Seamap Australia~~ (done 2026-10-19), then the kiosk.
-5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. ~~Hash round-trip test~~ and ~~boot-flow contributions~~ done 2026-12-01; ~~persisted-state contributions~~ done 2026-12-02. Next: the displayed-layer resolver (Phase 4b step 4), then NHAT onto the unified layout.
+5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. ~~Hash round-trip test~~ and ~~boot-flow contributions~~ done 2026-12-01; ~~persisted-state contributions~~ done 2026-12-02. ~~Displayed-layer resolver~~ done 2026-12-02. Next: NHAT onto the unified layout (Phase 4b step 5), or the kiosk.
 
 ---
 

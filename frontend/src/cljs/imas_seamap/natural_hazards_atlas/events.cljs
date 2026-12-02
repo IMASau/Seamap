@@ -215,10 +215,9 @@
   "Takes a map click event, and dispatches :map/get-feature-info events for each
    visible layer.
 
-   Overrides imas-seamap.map.events/feature-info-dispatcher by using
-   `nhatutils/displayed-layers-under-point` instead of
-   `mutils/displayed-layers-under-point`, which uses uses the NHAT
-   `layer-displayed-layers-lookup` function that changes hazard layers server URLs.
+   Overrides imas-seamap.map.events/feature-info-dispatcher to query both
+   side-by-side maps, each with its own current view (the hazard-layer dataset
+   per map comes from the shared displayed-layer resolvers).
 
    Args:
    - leaflet-props: Current Leaflet map state (zoom, size, center, bounds, etc)
@@ -229,33 +228,15 @@
                     new responses replace them, instead of hiding it and showing
                     a loading spinner."
   [{:keys [db]} [_ leaflet-props point {:keys [keep-popup?]}]]
-  (let [layers                          (get-in db [:map :layers])
-        rich-layer-fn                   (mutils/rich-layer-fn db)
-        hazard-layers                   (nhatutils/hazard-layers layers)
-
-        selected-cmip-phase-1           (nhatutils/current-view-selected-cmip-phase db)
-        selected-model-1                (nhatutils/current-view-selected-model db)
-        selected-scenario-1             (nhatutils/current-view-selected-scenario db)
-        selected-seasonal-data-1        (nhatutils/current-view-selected-seasonal-data db)
-        is-historic?-1                  (nhatutils/current-view-is-historic? db)
-        layer-displayed-layers-lookup-1 (nhatutils/layer-displayed-layers-lookup layers rich-layer-fn hazard-layers selected-cmip-phase-1 selected-model-1 selected-scenario-1 selected-seasonal-data-1 is-historic?-1)
-
-        selected-cmip-phase-2           (nhatutils/current-view-selected-cmip-phase db :map-2)
-        selected-model-2                (nhatutils/current-view-selected-model db :map-2)
-        selected-scenario-2             (nhatutils/current-view-selected-scenario db :map-2)
-        selected-seasonal-data-2        (nhatutils/current-view-selected-seasonal-data db :map-2)
-        is-historic?-2                  (nhatutils/current-view-is-historic? db :map-2)
-        layer-displayed-layers-lookup-2 (nhatutils/layer-displayed-layers-lookup layers rich-layer-fn hazard-layers selected-cmip-phase-2 selected-model-2 selected-scenario-2 selected-seasonal-data-2 is-historic?-2)
-
-        request-id (gensym)
+  (let [request-id (gensym)
 
         ;; Hazard layers with no dataset for the current view have no server URL, and aren't on the map to query
-        visible-layers-1 (filter :server_url (nhatutils/displayed-layers-under-point (mutils/visible-layers (:map db)) layer-displayed-layers-lookup-1 point db))
+        visible-layers-1 (filter :server_url (mutils/displayed-layers-under-point (mutils/visible-layers (:map db)) point db))
         requests-1 ; requests for map 1
         (->>
          visible-layers-1
          (map (fn [{:keys [info_format_type] :as layer}] [:map/get-feature-info info_format_type [layer] request-id leaflet-props point]))) ; 1 request per layer (per map)
-        visible-layers-2 (filter :server_url (nhatutils/displayed-layers-under-point (mutils/visible-layers (:map db)) layer-displayed-layers-lookup-2 point db))
+        visible-layers-2 (filter :server_url (mutils/displayed-layers-under-point (mutils/visible-layers (:map db)) point db :map-2))
         requests-2 ; requests for map 2
         (->>
          visible-layers-2
@@ -301,16 +282,7 @@
   (let [api-url-base (get-in db [:config :url-base :api-url-base])
         time         (mutils/ms-to-iso (get-in db [:display :current-time])) ; time is necessary for GeoTIFF of Thredds layers. Without image x-axis is lat and y-axis is time, with x-axis is lon and y-axis is lat
         
-        layers                        (get-in db [:map :layers])
-        rich-layer-fn                 (mutils/rich-layer-fn db)
-        hazard-layers                 (nhatutils/hazard-layers layers)
-        selected-cmip-phase           (nhatutils/current-view-selected-cmip-phase db)
-        selected-model                (nhatutils/current-view-selected-model db)
-        selected-scenario             (nhatutils/current-view-selected-scenario db)
-        selected-seasonal-data        (nhatutils/current-view-selected-seasonal-data db)
-        is-historic?                  (nhatutils/current-view-is-historic? db)
-        layer-displayed-layers-lookup (nhatutils/layer-displayed-layers-lookup layers rich-layer-fn hazard-layers selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?)
-        displayed-layer (get layer-displayed-layers-lookup layer)]
+        displayed-layer (get (mutils/displayed-layers-lookup db) layer)]
     (update-in
      db [:map :controls :download]
      merge {:link         (mutils/download-link displayed-layer bounds download-type api-url-base time)
