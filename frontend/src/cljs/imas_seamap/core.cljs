@@ -60,8 +60,8 @@
     (println "dev mode")))
 
 (defn- dev-deployment-override
-  "In dev builds `?deployment=<id>` in the page URL selects the deployment, which
-   is how the deployment switcher (imas-seamap.dev.deployment-switcher) works."
+  "In dev builds `?deployment=<id>` in the page URL selects the deployment, so any
+   deployment can be tried from the one dev page without editing it."
   []
   (when config/debug?
     (let [id (.get (js/URLSearchParams. js/window.location.search) "deployment")]

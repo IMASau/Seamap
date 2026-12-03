@@ -19,7 +19,6 @@
             [imas-seamap.fx :refer [show-message]]
             [imas-seamap.subs.features]  ; Phase 3: feature flag subscriptions
             [imas-seamap.config.components :as components-registry]  ; Phase 4: component registry
-            [imas-seamap.dev.deployment-switcher :as dev-switcher]  ; Test harness
             [goog.string :as gstring]
             [goog.string.format]
             [imas-seamap.blueprint :as b :refer [use-hotkeys]]
@@ -1619,10 +1618,7 @@
      (when (seq (:floating-pills layout))
        [floating-pills-slot (:floating-pills layout)])
      (when has-layer-preview?
-       [layer-preview @(re-frame/subscribe [:ui/preview-layer-url])])
-
-     ;; Test harness: Deployment switcher (only shows in dev mode)
-     [dev-switcher/switcher-panel]]))
+       [layer-preview @(re-frame/subscribe [:ui/preview-layer-url])])]))
 
 ;;; =============================================================================
 ;;; Component Registration (Phase 4: Populate component registry)

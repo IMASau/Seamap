@@ -569,7 +569,7 @@ A per-deployment **hash round-trip test** (encode, parse, compare) is the first 
 
 Valid deployment ids: `seamap-australia`, `tas-marine-atlas`, `seamap-antarctica`, `futures-of-seafood`, `natural-hazards-atlas`, `tmag-kiosk`.
 
-`dev/deployment_switcher.cljs` reloads the page with `?deployment=<id>`, which `init` honours in dev builds (2026-12-02; it used to re-dispatch `:boot` in place, leaving the previous deployment's handlers and body class behind).
+The dev-only deployment switcher (`dev/deployment_switcher.cljs`) was deleted on 2026-12-03; in dev builds `?deployment=<id>` on the page URL selects the deployment, which is all it did in the end.
 
 ---
 
@@ -596,7 +596,7 @@ Still hard-coded despite having a subscription: the welcome dialogue (title, bod
 1. ~~Finish the Seamap Australia layout: left drawer tabs, controls, right drawer, floating pills, and map overlays all from `:layout`.~~ Done 2026-10-19. Remaining for Australia: `:omnisearch` and `:hotkeys` slots, the drawer `:footer`, and the catalogue sub-tab config (all needed first by NHAT or the kiosk).
 2. ~~Add the kiosk config and migrate the kiosk.~~ Done 2026-12-02: the kiosk renders through the shared layout (`:tabs nil` with a single component, `:collapsible? false`, reset top-right) and its `views.cljs` and `map/views.cljs` are deleted. The shared map gained a `:map-controls` slot (coordinates, scale factor, scale; each optionally with Leaflet options) so the kiosk keeps its two scale widgets bottom-left and no coordinates readout. Two kiosk defects fixed on the way: the omnisearch control now opens an omnibar (the kiosk layout had the omnibar commented out), and its hotkey ids were placeholders. **Every deployment now renders through one `layout-app`.** Still to decide: `tmag-kiosk.html` is untracked; commit it or make it an Ansible variant of `index.html`.
 3. ~~Migrate Futures of Seafood~~ (done 2026-10-19: FoS boots with its config, mounts the shared `layout-app` and shared `map-component`, and its `views.cljs` and `map/views.cljs` are deleted; the welcome dialogue is now config-driven and the Leaflet time slider sits in the shared map behind `:feature/time-dimension`), ~~then TMA~~ (done 2026-10-19: TMA boots with its config on the shared layout; its `views.cljs` keeps only the data-in-region drawer, registered as `:data-in-region/panel`; the shared layout gained `:close-button?` on the drawer, a `:control/zoom-basic` variant, a feature-gated viewport-only toggle, and config-driven hotkeys and helper text), ~~then Antarctica~~ (done 2026-10-19: boots with its config on the shared layout and shared map; `:min-zoom`/`:max-zoom` now flow from config through the db into the map; its `views.cljs` and `map/views.cljs` are deleted). All four original deployments now share one layout; NHAT and the kiosk remain.
-4. Move the side-by-side-views floating pill, currently copied into three `views.cljs` files, into the shared pill slot.
+4. ~~Move the side-by-side-views floating pill, currently copied into three `views.cljs` files, into the shared pill slot.~~ Done with the layout migrations (2026-10-19 to 2026-12-02): the pill is `:pill/side-by-side-views` in the shared registry and the three copies went with their `views.cljs` files.
 5. ~~**NHAT: consume config only.**~~ Superseded: with Phase 4b done, NHAT moved onto the unified layout on 2026-12-02 (see Phase 4b item 5).
 
 ### Phase 4b: Handler, Boot, and Persisted-State Extension Points (Medium Risk) — new
@@ -702,7 +702,7 @@ After full migration (all removed 2026-12-02 unless noted):
 - ~~`futuresofseafood/core.cljs`~~ (`views.cljs`, `map/views.cljs` removed 2026-10-19; `events.cljs` removed 2026-12-01); the directory is gone
 - ~~`tmag_kiosk/core.cljs`~~ (`events.cljs` removed 2026-12-01; `views.cljs` and `map/views.cljs` removed 2026-12-02); the directory is gone
 - ~~`natural_hazards_atlas/core.cljs`, `natural_hazards_atlas/db.cljs`, the boot and persisted-state copies in `natural_hazards_atlas/events.cljs` and `natural_hazards_atlas/utils.cljs`~~, and ~~`natural_hazards_atlas/map/views.cljs`~~ (Phase 6, 2026-12-03). The current-view views, subs, and behavioural events stay as the `:feature/hazard-layers` module.
-- `dev/deployment_switcher.cljs` is now a reload with a different id (2026-12-02); keep it as the dev harness or delete it, as preferred
+- ~~`dev/deployment_switcher.cljs`~~ deleted 2026-12-03 (with its styles); `?deployment=<id>` in dev does the job
 
 ---
 
@@ -1541,7 +1541,7 @@ imas_seamap.core.init(
 
 ### Current State
 
-**Updated.** `test/cljs/imas_seamap/config_test.cljs` exists on the branch, but `shadow-cljs.edn` has no test build, so it has never run in CI. A dev-only deployment switcher (`dev/deployment_switcher.cljs`) reloads the page as a different deployment (`?deployment=<id>`) for manual testing. Everything else is manual, across six deployments.
+**Updated.** `test/cljs/imas_seamap/config_test.cljs` exists on the branch, but `shadow-cljs.edn` has no test build, so it has never run in CI. For manual testing, a dev build honours `?deployment=<id>` on the page URL (the dev-only switcher panel that used to drive this was deleted on 2026-12-03). Everything else is manual, across six deployments.
 
 ### Proposed Testing Approach
 

@@ -34,50 +34,22 @@ In the REPL:
 
 ## Manual Testing in Browser
 
-### Option 1: Using the Deployment Switcher (Recommended)
+### Option 1: The `?deployment=` URL parameter (Recommended)
 
-The deployment switcher is a dev-only UI component that allows switching between deployments.
+Every deployment is in the one bundle, and in dev builds `imas-seamap.core/init`
+takes the deployment id from the page URL when one is given:
 
-#### 1. Add the Switcher to Your Layout
-
-Edit `src/cljs/imas_seamap/views.cljs` (or your main layout file):
-
-```clojure
-(ns imas-seamap.views
-  (:require
-    ;; ... existing requires ...
-    [imas-seamap.dev.deployment-switcher :as dev-switcher]))
-
-(defn layout-app []
-  (let [;; ... existing code ...
-        ]
-    [:div#main-wrapper
-     ;; ... existing components ...
-
-     ;; Add the deployment switcher (only shows in dev mode)
-     [dev-switcher/switcher-panel]]))
+```
+http://localhost:3451/?deployment=tas-marine-atlas
+http://localhost:3451/?deployment=natural-hazards-atlas
 ```
 
-#### 2. Add the CSS
-
-Add the suggested CSS from `deployment_switcher.cljs` to `src/ui/css/app.scss`.
-
-#### 3. Start the Dev Server
-
-```bash
-npx shadow-cljs watch dev
-```
-
-#### 4. Open the App
-
-Navigate to `http://localhost:3451` and you should see a floating settings icon in the top-right corner.
-
-#### 5. Test Deployment Switching
-
-1. Click the settings icon to open the switcher panel
-2. Click "Switch to This" on any deployment card
-3. The app will reload with the new configuration
-4. Verify the UI updates with the new branding and features
+Valid ids are the keys of `imas-seamap.config.deployments/deployments`:
+`seamap-australia`, `tas-marine-atlas`, `seamap-antarctica`, `futures-of-seafood`,
+`natural-hazards-atlas`, `tmag-kiosk`. An unknown id throws before anything renders.
+Each reload is a clean boot, so handlers and body classes never leak between
+deployments. (The floating deployment-switcher panel that used to do this was
+removed on 2026-12-03.)
 
 ### Option 2: REPL-Based Testing
 
