@@ -27,7 +27,7 @@
             ;; a config may only name components that exist before the first render.
             ;; The deployments share one bundle, so every such namespace is loaded here.
             [imas-seamap.tas-marine-atlas.views]      ; :data-in-region/panel
-            [imas-seamap.natural-hazards-atlas.views] ; :nhat/*, :map/side-by-side
+            [imas-seamap.natural-hazards-atlas.views] ; :nhat/*
             [imas-seamap.views :as views]
             [imas-seamap.config :as config]
             [imas-seamap.components :as components]))

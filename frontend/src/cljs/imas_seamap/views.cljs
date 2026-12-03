@@ -1631,7 +1631,8 @@
 ;; Register components from this namespace into the component registry
 ;; This happens once when the namespace loads, avoiding circular dependencies
 (components-registry/register-components!
- {;; The map itself (deployments may register alternatives, e.g. :map/side-by-side)
+ {;; The map itself: one map, or two side by side behind :feature/side-by-side-maps
+  ;; (deployments may register alternatives)
   :map/single               map-component
 
   ;; Footer (below the map)

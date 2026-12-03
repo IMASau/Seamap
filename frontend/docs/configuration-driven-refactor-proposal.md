@@ -303,7 +303,7 @@ Usage in components (no more `tma?` parameter):
 
 | Slot | Config key | Status | Notes |
 |------|------------|--------|-------|
-| Map | `:layout :map` | Implemented | `:map/single` (default, the shared map) or `:map/side-by-side` (registered by NHAT's map namespace). See *The map slot* below. |
+| Map | `:layout :map` | Implemented | Defaults to `:map/single`, the shared map, which renders two synchronised maps when `:feature/side-by-side-maps` is enabled (Phase 6, 2026-12-03). No deployment names a map component any more. See *The map slot* below. |
 | Map controls | `:layout :map-controls` | Implemented | Leaflet controls on the shared map: `:coordinates`, `:scale-factor`, `:scale`, each as a keyword or `[keyword opts]`; nil means all three bottom-right. The kiosk drops coordinates and keeps the scale widgets bottom-left. |
 | Left drawer | `:layout :left-drawer` | Implemented (`left-drawer`) | `:collapsible?`, `:close-button?`; ordered `:tabs` as `:tab/*` registry keys or inline tab maps (`:id :title :tooltip :component :class`); or `:tabs nil` with a single `:component`; `:footer` components below the tabs. The `:catalogue` sub-tab config was not needed (NHAT's catalogue is a registered component). |
 | Right drawer | `:layout :right-drawer` | Implemented (`right-drawer-slot`) | Map of sidebar type to registry key; the component receives the sidebar map. The `right-drawer` multimethod remains for unmigrated deployments. |
@@ -369,7 +369,7 @@ Two ways to handle NHAT's two-map view:
 - **Slot (first step).** Register NHAT's existing `map-component` as `:map/side-by-side` and leave it in the NHAT namespace. Cheapest, but keeps the duplicated Leaflet container setup.
 - **Flag (target).** Fold the second map into the shared `map-component` behind `:feature/side-by-side-maps`. `develop` already threads a `map-id` through `catalogue-layers`, `:map.feature/info`, `popup`, and the time events, so most of the plumbing exists. The shared component would also read `:min-zoom`, `:max-zoom`, `:max-bounds`, and `:crs` from `:map/props`, which removes the Antarctica map file as well.
 
-Recommendation: slot now, flag after sections 5 to 7 land, because side-by-side also depends on NHAT's event overrides.
+Recommendation: slot now, flag after sections 5 to 7 land, because side-by-side also depends on NHAT's event overrides. **Slot done 2026-12-02, flag done 2026-12-03 (Phase 6).**
 
 ### 4. Component Registry
 
@@ -605,7 +605,7 @@ Still hard-coded despite having a subscription: the welcome dialogue (title, bod
 2. ~~Boot flow from contributions (section 6).~~ Done 2026-12-01; `scripts/boot-diff.clj`.
 3. ~~Persisted-state contributions (section 7).~~ Done 2026-12-02; production hash fixtures still worth capturing as an extra guard.
 4. ~~Displayed-layer resolver registry.~~ Done 2026-12-02; NHAT's lookup override removed, its download and feature-info overrides reduced to call the shared resolution.
-5. ~~Move NHAT onto the unified layout with `:map :map/side-by-side`.~~ Done 2026-12-02. NHAT's `layout-app`, `left-drawer`, control bar, floating pills, welcome dialogue, omnibar wrapper and hotkeys are deleted; its `views.cljs` keeps the current-view controls, the hazards catalogue tab, the on-map hazard legend and the how-to banner, each registered under `:nhat/*`, and its `map/views.cljs` registers `:map/side-by-side`. To support it the shared layout gained: a `:map` slot (`:map/single` default), a drawer `:footer`, an `:omnisearch :layers-sub`, hotkey definitions with `:hidden` combos and document-listener keys (NHAT's bare `=` and numpad `+`), a `:dont-show-again?` welcome option, and three control variants (`:control/menu-chevron`, `:control/autosave`, `:control/region-basic`, the last being region selection without the downloadable-layer gating). The catalogue sub-tab config sketched in section 1 was not needed: NHAT's catalogue tab is registered as a component. NHAT still has its own `map-component` (Phase 6) and keeps `boot`/`re-boot` wrappers for its db plus the behavioural overrides listed in section 5.
+5. ~~Move NHAT onto the unified layout with `:map :map/side-by-side`.~~ Done 2026-12-02. NHAT's `layout-app`, `left-drawer`, control bar, floating pills, welcome dialogue, omnibar wrapper and hotkeys are deleted; its `views.cljs` keeps the current-view controls, the hazards catalogue tab, the on-map hazard legend and the how-to banner, each registered under `:nhat/*`, and its `map/views.cljs` registers `:map/side-by-side`. To support it the shared layout gained: a `:map` slot (`:map/single` default), a drawer `:footer`, an `:omnisearch :layers-sub`, hotkey definitions with `:hidden` combos and document-listener keys (NHAT's bare `=` and numpad `+`), a `:dont-show-again?` welcome option, and three control variants (`:control/menu-chevron`, `:control/autosave`, `:control/region-basic`, the last being region selection without the downloadable-layer gating). The catalogue sub-tab config sketched in section 1 was not needed: NHAT's catalogue tab is registered as a component. ~~NHAT still has its own `map-component` (Phase 6)~~ (folded into the shared map 2026-12-03) and keeps `boot`/`re-boot` wrappers for its db plus the behavioural overrides listed in section 5.
 
 ### Phase 5: Consolidate Entry Points (Higher Risk)
 
@@ -615,7 +615,9 @@ Still hard-coded despite having a subscription: the welcome dialogue (title, bod
 
 ### Phase 6 (optional): Side-by-side maps in the shared map component
 
-Fold NHAT's two-map component into the shared one behind `:feature/side-by-side-maps`, and read CRS, zoom limits, and max bounds from `:map/props`. Removes the last two deployment-specific map files.
+~~Fold NHAT's two-map component into the shared one behind `:feature/side-by-side-maps`, and read CRS, zoom limits, and max bounds from `:map/props`. Removes the last two deployment-specific map files.~~
+
+**Done 2026-12-03.** `map/views.cljs` now has `map-contents` (layers, drawing overlays, controls, time slider, tooltip, popup, parameterised by `map-id`), `map-container-props` (CRS, zoom limits and max bounds from `:map/props`, so `:max-bounds` now flows from config through `apply-deployment-config` and the `:map/props` subscription), `single-map`, and `side-by-side-maps` (NHAT's two synchronised maps and divider, with the trackers disposed on unmount). `map-component` picks between the last two on `:feature/side-by-side-maps`. `natural_hazards_atlas/map/views.cljs` is deleted and NHAT's config no longer names `:map/side-by-side`; the `:layout :map` slot stays, defaulting to `:map/single`, for any future alternative. One deliberate change: the second map now gets the same container options as the first (CRS, canvas rendering, zoom limits, keyboard off) instead of Leaflet's defaults. There are no deployment-specific map files left.
 
 ---
 
@@ -699,7 +701,7 @@ After full migration (all removed 2026-12-02 unless noted):
 - ~~`seamap_antarctica/core.cljs`, `seamap_antarctica/db.cljs`, `seamap_antarctica/events.cljs`~~ (`views.cljs` and `map/views.cljs` removed 2026-10-19); the directory is gone
 - ~~`futuresofseafood/core.cljs`~~ (`views.cljs`, `map/views.cljs` removed 2026-10-19; `events.cljs` removed 2026-12-01); the directory is gone
 - ~~`tmag_kiosk/core.cljs`~~ (`events.cljs` removed 2026-12-01; `views.cljs` and `map/views.cljs` removed 2026-12-02); the directory is gone
-- ~~`natural_hazards_atlas/core.cljs`, `natural_hazards_atlas/db.cljs`, the boot and persisted-state copies in `natural_hazards_atlas/events.cljs` and `natural_hazards_atlas/utils.cljs`~~, and (after Phase 6) `natural_hazards_atlas/map/views.cljs`. The current-view views, subs, and behavioural events stay as the `:feature/hazard-layers` module.
+- ~~`natural_hazards_atlas/core.cljs`, `natural_hazards_atlas/db.cljs`, the boot and persisted-state copies in `natural_hazards_atlas/events.cljs` and `natural_hazards_atlas/utils.cljs`~~, and ~~`natural_hazards_atlas/map/views.cljs`~~ (Phase 6, 2026-12-03). The current-view views, subs, and behavioural events stay as the `:feature/hazard-layers` module.
 - `dev/deployment_switcher.cljs` is now a reload with a different id (2026-12-02); keep it as the dev harness or delete it, as preferred
 
 ---
@@ -988,7 +990,7 @@ This approach means:
 2. ~~Add NHAT and kiosk configs to `deployments.cljs` and reconcile the TMA config with its code.~~ Done 2026-10-19, along with Antarctica and FoS reconciliation and the `all-features` set.
 3. ~~Add a shadow-cljs test build.~~ Done; `npx shadow-cljs compile test && node out/test.js`. The hash round-trip test (Testing Strategy) is still to write before Phase 4b touches persisted state.
 4. ~~Finish Phase 4 for Seamap Australia~~ (done 2026-10-19), then the kiosk.
-5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. ~~Hash round-trip test~~ and ~~boot-flow contributions~~ done 2026-12-01; ~~persisted-state contributions~~ done 2026-12-02. ~~Displayed-layer resolver~~, ~~NHAT onto the unified layout~~ and ~~the kiosk~~ done 2026-12-02. Phases 4 and 4b are complete: one `layout-app` for all six deployments. Phase 5 done 2026-12-02: one entry point, one bundle, the deployment id from the page. Next: update the Ansible-managed `index.html` block to pass the id (outside this repository), then Phase 6 (side-by-side maps into the shared map) and production hash fixtures if wanted.
+5. ~~Start Phase 4b with the handler registry diff.~~ Done 2026-11-16. ~~Hash round-trip test~~ and ~~boot-flow contributions~~ done 2026-12-01; ~~persisted-state contributions~~ done 2026-12-02. ~~Displayed-layer resolver~~, ~~NHAT onto the unified layout~~ and ~~the kiosk~~ done 2026-12-02. Phases 4 and 4b are complete: one `layout-app` for all six deployments. Phase 5 done 2026-12-02: one entry point, one bundle, the deployment id from the page. Next: update the Ansible-managed `index.html` block to pass the id (outside this repository), then production hash fixtures if wanted. Phase 6 done 2026-12-03: the refactor's planned phases are all complete.
 
 ---
 

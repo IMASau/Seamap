@@ -34,7 +34,7 @@
 (defn apply-deployment-config
   "Store the deployment config in app-db and apply what it says about the state:
    its :initial-state (deep-merged), its :url-paths (merged over the base paths),
-   and its map CRS, centre, zoom, zoom limits and bounds. Used at boot and again
+   and its map CRS, centre, zoom, zoom limits, bounds and max bounds. Used at boot and again
    on :re-boot, since a reset starts from the default db, which knows nothing
    about the deployment."
   [db {:keys [initial-state url-paths] :as deployment-config}]
@@ -43,7 +43,7 @@
     (-> (assoc :deployment-config deployment-config)
         (merge-in initial-state)
         (update-in [:config :url-paths] merge url-paths)
-        (update :map merge (select-keys (:map deployment-config) [:crs :center :zoom :min-zoom :max-zoom :bounds])))))
+        (update :map merge (select-keys (:map deployment-config) [:crs :center :zoom :min-zoom :max-zoom :bounds :max-bounds])))))
 
 (defn initial-db
   "The app-db a deployment boots with: the base schema with the runtime URL bases

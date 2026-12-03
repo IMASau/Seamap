@@ -10,7 +10,6 @@
             [imas-seamap.components :as components]
             [imas-seamap.config.components :as components-registry]
             [imas-seamap.map.layer-views :refer [legend-display]]
-            [imas-seamap.natural-hazards-atlas.map.views] ; registers :map/side-by-side
             [imas-seamap.map.subs :as msubs]
             [imas-seamap.views :as views]
             [re-frame.core :as re-frame]

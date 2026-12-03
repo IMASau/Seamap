@@ -418,14 +418,13 @@
    :features    #{:feature/region-select
                   :feature/layer-preview
                   :feature/floating-pills
-                  :feature/side-by-side-maps
+                  :feature/side-by-side-maps ; the shared map renders two synchronised maps with a divider
                   :feature/time-dimension
                   :feature/hazard-layers
                   :feature/autosave-control
                   :feature/outage-message}
 
-   :layout      {:map            :map/side-by-side
-                 :left-drawer    {:tabs          [{:id "catalogue" :class "catalogue" :title "Catalogue"
+   :layout      {:left-drawer    {:tabs          [{:id "catalogue" :class "catalogue" :title "Catalogue"
                                                    :tooltip "All available map layers" :component :nhat/catalogue}
                                                   :active-layers
                                                   {:id "current-view" :title "View Settings"
