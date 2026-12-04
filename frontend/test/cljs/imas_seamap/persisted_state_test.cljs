@@ -236,8 +236,8 @@
 
 (deftest production-fixtures-still-parse
   (doseq [[deployment entries] fixtures/hashes
-          {:keys [note hash]} entries
-          :let [parsed (parse-for deployment hash)]]
+          {:keys [note hashstate]} entries
+          :let [parsed (parse-for deployment hashstate)]]
     (testing (str (name deployment) ": " note)
       (is (seq parsed) "fixture should decode to a non-empty state")
       (is (contains? parsed :map) "every shareable URL carries map state"))))
