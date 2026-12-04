@@ -242,7 +242,7 @@
 
    ;; Branding
    :branding
-   {:logo        {:src    "img/SeaMapAntarctica_Logo_RGB_3000px.png"
+   {:logo        {:src    "img/SeaMapAntarctica_Logo_RGB_1000px.png"
                   :alt    "Seamap Antarctica"
                   :height 96}
     :url         "https://seamapantarctica.org"
