@@ -157,6 +157,12 @@
          (assoc m layer (get-hazard-layer-units layer)))
        {} hazard-layers))))
 
+(defn omnisearch-layers
+  "Layers offered by the search-all-layers omnibar: hazard layers only, while the
+   supporting layers are hidden from the catalogue."
+  [{:keys [sorted-layers]} _]
+  (filterv :hazardlayer sorted-layers))
+
 (defn supporting-layers
   "List of currently available supporting layers, with metadata for display in the
    UI."
@@ -174,29 +180,6 @@
    the layer catalogue."
   [[{:keys [filtered-layers]} supporting-layers] _]
   (filterv (set filtered-layers) supporting-layers))
-
-(defn layer-displayed-layers-lookup-signals
-  "Signals function for layer-displayed-layers-lookup.
-
-   Signals function is a necessity, in order to pass through subscription args"
-  [[_ map-id]]
-  [(re-frame/subscribe [:dbsubs.map/layers])
-   (re-frame/subscribe [::msubs/enhanced-rich-layers])
-   (re-frame/subscribe [:map.layers/hazard-layers])
-   (re-frame/subscribe [:current-view/selected-cmip-phase map-id])
-   (re-frame/subscribe [:current-view/selected-model map-id])
-   (re-frame/subscribe [:current-view/selected-scenario map-id])
-   (re-frame/subscribe [:current-view/selected-seasonal-data map-id])
-   (re-frame/subscribe [:current-view/is-historic? map-id])])
-
-(defn layer-displayed-layers-lookup
-  "A lookup map of the raw (catalogue) layer to what layers should actually be
-   displayed on the map.
-
-   Overrides the `imas-seamap.map.subs/layer-displayed-layers-lookup` to insert the
-   hazard layer slug from the current view into the hazard layer server URLs."
-  [[layers {:keys [by-layer-id]} hazard-layers selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?] _]
-  (nhatutils/layer-displayed-layers-lookup layers #(get by-layer-id (:id %)) hazard-layers selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?))
 
 (defn time-available-times
   "The available times for the layers, driven by the timeDimension component.

@@ -2,167 +2,8 @@
 ;;; Copyright (c) 2017, Institute of Marine & Antarctic Studies.  Written by Condense Pty Ltd.
 ;;; Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 (ns imas-seamap.natural-hazards-atlas.utils
-  (:require [clojure.set :refer [rename-keys]]
-            [clojure.string :as string]
-            [goog.crypt.base64 :as b64]
-            [cognitect.transit :as t]
-            [imas-seamap.utils :as utils :refer [select-keys* first-where]]
-            [imas-seamap.map.utils :as map-utils]))
-
-(defn encode-state
-  "Returns a string suitable for storing in the URL's hash"
-  [{:keys [story-maps] map-state :map :as db}]
-  (let [pruned-map (-> (select-keys*
-                        map-state
-                        [[:rich-layers :states]
-                         :center
-                         :zoom
-                         :active-layers
-                         :active-base-layer
-                         :viewport-only?
-                         :bounds])
-                       (rename-keys {:active-layers :active :active-base-layer :active-base})
-                       (update :active (partial map :id))
-                       (update :active-base :id))
-        pruned-story-maps (-> (select-keys story-maps [:featured-map])
-                              (update :featured-map :id))
-        db         (-> db
-                       (select-keys* [[:display :sidebar :selected]
-                                      [:display :catalogue :main]
-                                      [:display :left-drawer]
-                                      [:display :left-drawer-tab]
-                                      [:display :right-sidebars]
-                                      [:display :split-layer-range-value]
-                                      [:display :split-layer-container-x]
-                                      [:display :current-time]
-                                      [:display :side-by-side :active?]
-                                      [:display :side-by-side :split-ratio]
-                                      [:filters :layers]
-                                      :layer-state
-                                      [:transect :show?]
-                                      [:transect :query]
-                                      [:feature :location]
-                                      [:feature :leaflet-props]
-                                      [:dynamic-pills :states]
-                                      [:current-view :selected-cmip-phase-id]
-                                      [:current-view :selected-model-id]
-                                      [:current-view :selected-scenario-id]
-                                      [:current-view :selected-seasonal-data-id]
-                                      [:current-view :is-historic?]
-                                      [:current-view :selected-time-period-id]
-                                      [:current-view :selected-historic-time-period-id]
-                                      (utils/independent-map-state-path :map-2 [:display :current-time])
-                                      (utils/independent-map-state-path :map-2 [:current-view :selected-cmip-phase-id])
-                                      (utils/independent-map-state-path :map-2 [:current-view :selected-model-id])
-                                      (utils/independent-map-state-path :map-2 [:current-view :selected-scenario-id])
-                                      (utils/independent-map-state-path :map-2 [:current-view :selected-seasonal-data-id])
-                                      (utils/independent-map-state-path :map-2 [:current-view :is-historic?])
-                                      (utils/independent-map-state-path :map-2 [:current-view :selected-time-period-id])
-                                      (utils/independent-map-state-path :map-2 [:current-view :selected-historic-time-period-id])
-                                      :autosave?])
-                       (assoc :map pruned-map)
-                       (assoc :story-maps pruned-story-maps)
-                       #_(update-in [:display :catalogue :expanded] #(into {} (filter second %))))
-        legends    (->> db :layer-state :legend-shown (map :id))
-        opacities  (->> db :layer-state :opacity (reduce (fn [acc [k v]] (if (= v 100) acc (conj acc [(:id k) v]))) {}))
-        
-        db (assoc-in db [:display :load-time] (get-in db [:display :current-time]))
-        db (utils/assoc-independent-map-state db :map-2 [:display :load-time] (utils/get-independent-map-state db :map-2 [:display :current-time]))
-        db*        (-> db
-                       (dissoc :layer-state)
-                       (assoc :legend-ids legends)
-                       (assoc :opacity-ids opacities))]
-    (b64/encodeString (t/write (t/writer :json) db*))))
-
-(defn- filter-state
-  "Given a state map, presumably from the hashed state, filter down to
-  only expected/allowed paths to prevent injection attacks."
-  [state]
-  (select-keys* state
-                [[:display :sidebar :selected]
-                 [:display :catalogue :main]
-                 [:display :left-drawer]
-                 [:display :left-drawer-tab]
-                 [:display :right-sidebars]
-                 [:display :split-layer-range-value]
-                 [:display :split-layer-container-x]
-                 [:display :current-time]
-                 [:display :load-time]
-                 [:display :side-by-side :active?]
-                 [:display :side-by-side :split-ratio]
-                 [:filters :layers]
-                 [:story-maps :featured-map]
-                 [:transect :show?]
-                 [:transect :query]
-                 [:map :active]
-                 [:map :active-base]
-                 [:map :center]
-                 [:map :zoom]
-                 [:map :bounds]
-                 [:map :viewport-only?]
-                 [:map :rich-layers :states]
-                 [:feature :location]
-                 [:feature :leaflet-props]
-                 [:dynamic-pills :states]
-                 [:current-view :selected-cmip-phase-id]
-                 [:current-view :selected-model-id]
-                 [:current-view :selected-scenario-id]
-                 [:current-view :selected-seasonal-data-id]
-                 [:current-view :selected-time-period-id]
-                 [:current-view :selected-historic-time-period-id]
-                 [:current-view :is-historic?]
-                 (utils/independent-map-state-path :map-2 [:display :current-time])
-                 (utils/independent-map-state-path :map-2 [:display :load-time])
-                 (utils/independent-map-state-path :map-2 [:current-view :selected-cmip-phase-id])
-                 (utils/independent-map-state-path :map-2 [:current-view :selected-model-id])
-                 (utils/independent-map-state-path :map-2 [:current-view :selected-scenario-id])
-                 (utils/independent-map-state-path :map-2 [:current-view :selected-seasonal-data-id])
-                 (utils/independent-map-state-path :map-2 [:current-view :is-historic?])
-                 (utils/independent-map-state-path :map-2 [:current-view :selected-time-period-id])
-                 (utils/independent-map-state-path :map-2 [:current-view :selected-historic-time-period-id])
-                 :legend-ids
-                 :opacity-ids
-                 :autosave?
-                 :config]))
-
-(defn parse-state [hash-str]
-  (try
-    (let [decoded   (b64/decodeString hash-str)
-          reader    (t/reader :json)]
-      (->> decoded
-           (t/read reader)
-           filter-state))
-    (catch js/Object e {})))
-
-(defn ajax-loaded-info
-  "Returns db of all the info retrieved via ajax"
-  [db]
-  (select-keys*
-   db
-   [[:map :layers]
-    [:map :base-layers]
-    [:map :base-layer-groups]
-    [:map :grouped-base-layers]
-    [:map :organisations]
-    [:map :categories]
-    [:map :keyed-layers]
-    [:map :leaflet-map]
-    [:map :legends]
-    [:map :rich-layer-children]
-    [:map :rich-layers :rich-layers]
-    [:map :rich-layers :async-datas]
-    [:map :rich-layers :layer-lookup]
-    [:current-view :cmip-phases]
-    [:current-view :models]
-    [:current-view :scenarios]
-    [:current-view :seasonal-datas]
-    [:story-maps :featured-maps]
-    [:dynamic-pills :dynamic-pills]
-    [:dynamic-pills :async-datas]
-    :habitat-colours
-    :habitat-titles
-    :sorting
-    :config]))
+  (:require [clojure.string :as string]
+            [imas-seamap.utils :as utils :refer [select-keys* first-where]]))
 
 ;; Time periods with a `:display-year` show only that year's data (the average of
 ;; the projected values across the period), instead of a selectable timeline.
@@ -282,65 +123,25 @@
             (= (:is_historical dataset) is-historic?)))
      datasets)))
 
-; Extracted function from a sub so that it can be used (sparingly) in events.
-(defn layer-displayed-layers-lookup
-  "A lookup map of the raw (catalogue) layer to what layers should actually be
-   displayed on the map.
-
-   Overrides the `imas-seamap.map.subs/layer-displayed-layers-lookup` to grab the
-   server URL and layer_name from whatever hazard layer dataset is selected by the
-   current view."
-  [layers rich-layer-fn hazard-layers selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?]
+(defn resolve-hazard-layers
+  "Displayed-layer resolver for hazard layers (see imas-seamap.map.resolvers):
+   where a displayed layer is a hazard layer, take the server URL, layer name and
+   colour-scale range from the dataset selected by the current view."
+  [lookup [hazard-layers selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?]]
   (let [hazard-layers (set hazard-layers)]
-    (->>
-     (map-utils/layer-displayed-layers-lookup layers rich-layer-fn)
-     (reduce-kv
-      (fn [m layer displayed-layer]
-        (if (hazard-layers displayed-layer)
-          ; If the layer is a hazard layer, then override the server URL and layer_name with the values from the selected hazard layer dataset.
-          (let [hazard-layer-dataset (hazard-layer-dataset displayed-layer selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?)
-                displayed-layer
-                (-> displayed-layer
-                    (assoc :server_url (:server_url hazard-layer-dataset))
-                    (assoc :layer_name (:layer_name hazard-layer-dataset))
-                    (assoc :style (str "default-scalar/" (get-in displayed-layer [:hazardlayer :color_palette])))
-                    (assoc-in [:hazardlayer :color_scale_range_min] (:color_scale_range_min hazard-layer-dataset))
-                    (assoc-in [:hazardlayer :color_scale_range_max] (:color_scale_range_max hazard-layer-dataset)))]
-            (assoc m layer displayed-layer))
-          (assoc m layer displayed-layer)))
-      {}))))
-
-;; Proof-of-concept for having separate information in map B
-(defn layer-displayed-layers-lookup-map-b
-  [layers rich-layer-fn hazard-layers selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?]
-  (let [hazard-layers (set hazard-layers)]
-    (->>
-     (map-utils/layer-displayed-layers-lookup layers rich-layer-fn)
-     (reduce-kv
-      (fn [m layer displayed-layer]
-        (if (hazard-layers displayed-layer)
-            ; If the layer is a hazard layer, then override the server URL and layer_name with the values from the selected hazard layer dataset.
-          (let [hazard-layer-dataset (hazard-layer-dataset displayed-layer selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?)
-                displayed-layer
-                (-> displayed-layer
-                    (assoc-in [:server_url] (:server_url hazard-layer-dataset))
-                    (assoc-in [:layer_name] (:layer_name hazard-layer-dataset))
-                    (assoc-in [:hazardlayer :color_scale_range_min] (:color_scale_range_min hazard-layer-dataset))
-                    (assoc-in [:hazardlayer :color_scale_range_max] (:color_scale_range_max hazard-layer-dataset)))]
-            (assoc m layer displayed-layer))
-          (assoc m layer displayed-layer)))
-      {}))))
-
-; TODO: Refactor so that `db` isn't a necessary argument
-(defn displayed-layers-under-point
-  "From the list of visible layers on the map, get the layers displayed on the map
-   under the current point.
-
-   The current point can matter for things like split view layers."
-  [visible-layers layer-displayed-layers-lookup point db]
-  (map
-   #(get layer-displayed-layers-lookup %)
-   (map-utils/displayed-layers-under-point visible-layers point db)))
+    (reduce-kv
+     (fn [m layer displayed-layer]
+       (if (hazard-layers displayed-layer)
+         (let [dataset (hazard-layer-dataset displayed-layer selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?)]
+           (assoc m layer
+                  (-> displayed-layer
+                      (assoc :server_url (:server_url dataset))
+                      (assoc :layer_name (:layer_name dataset))
+                      (assoc :style (str "default-scalar/" (get-in displayed-layer [:hazardlayer :color_palette])))
+                      (assoc-in [:hazardlayer :color_scale_range_min] (:color_scale_range_min dataset))
+                      (assoc-in [:hazardlayer :color_scale_range_max] (:color_scale_range_max dataset)))))
+         (assoc m layer displayed-layer)))
+     {} lookup)))
 
 (defn time-in-range?
   "Is the given time (in ms) in the given range of years"

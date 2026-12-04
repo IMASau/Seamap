@@ -3,6 +3,7 @@
 ;;; Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 (ns imas-seamap.events
   (:require [ajax.core :as ajax]
+            [imas-seamap.boot :as boot]
             [clojure.set :refer [rename-keys] :as set]
             [clojure.string :as string]
             [clojure.data.xml :as xml]
@@ -24,201 +25,55 @@
   (js/console.warn "Warning: no handler for" sym "implemented yet")
   db)
 
-(defn boot-flow []
-  {:first-dispatch [:ui/show-loading]
-   :rules
-   [{:when :seen? :events :ui/show-loading :dispatch [:construct-urls]}
-    {:when :seen? :events :construct-urls
-     :dispatch-n [[:initialise-layers]
-                  [:sok/get-habitat-statistics]
-                  [:sok/get-bathymetry-statistics]
-                  [:sok/get-habitat-observations]]}
-    {:when :seen-all-of? :events [:map/update-base-layers
-                                  :map/update-base-layer-groups]
-     :dispatch [:map/update-grouped-base-layers]}
-    {:when :seen-all-of? :events [:map/update-layers
-                                  :map/update-keyed-layers
-                                  :map/update-rich-layers]
-     :dispatch-n [[:map/join-keyed-layers]
-                  [:map/join-rich-layers]]}
-    {:when :seen-all-of? :events [:map/update-grouped-base-layers
-                                  :map/update-layers
-                                  :map/update-organisations
-                                  :map/update-classifications
-                                  :map/update-descriptors
-                                  :map/update-categories
-                                  :map/update-keyed-layers
-                                  :map/update-region-reports
-                                  :update-dynamic-pills
-                                  :sok/update-amp-boundaries
-                                  :sok/update-imcra-boundaries
-                                  :sok/update-meow-boundaries
-                                  :map/join-keyed-layers
-                                  :map/join-rich-layers]
-     :dispatch-n [[:map/initialise-display]
-                  [:transect/maybe-query]]}
-    {:when :seen? :events :ui/hide-loading
-     :dispatch-n [[:welcome-layer/open]
-                  [:display.outage-message/open true]]
-     :halt? true}
-    {:when :seen-any-of? :events [:ajax/default-err-handler] :dispatch [:loading-failed] :halt? true}]})
+(defn construct-urls
+  "Builds [:config :urls] from the deployment's url-paths and the page's url-base."
+  [db _]
+  (assoc-in db [:config :urls]
+            (boot/construct-urls (get-in db [:config :url-paths]) (get-in db [:config :url-base]))))
 
-(defn boot-flow-hash-state [hash-code]
-  {:first-dispatch [:ui/show-loading]
-   :rules
-   [{:when :seen? :events :ui/show-loading :dispatch [:construct-urls]}
-    {:when :seen? :events :construct-urls :dispatch [:load-hash-state hash-code]}
-    {:when :seen? :events :load-hash-state
-     :dispatch-n [[:initialise-layers]
-                  [:sok/get-habitat-statistics]
-                  [:sok/get-bathymetry-statistics]
-                  [:sok/get-habitat-observations]]}
-    {:when :seen-all-of? :events [:map/update-base-layers
-                                  :map/update-base-layer-groups]
-     :dispatch [:map/update-grouped-base-layers]}
-    {:when :seen-all-of? :events [:map/update-layers
-                                  :map/update-keyed-layers
-                                  :map/update-rich-layers]
-     :dispatch-n [[:map/join-keyed-layers]
-                  [:map/join-rich-layers]]}
-    {:when :seen-all-of? :events [:map/update-grouped-base-layers
-                                  :map/update-layers
-                                  :map/update-organisations
-                                  :map/update-classifications
-                                  :map/update-descriptors
-                                  :map/update-categories
-                                  :map/update-keyed-layers
-                                  :map/update-region-reports
-                                  :update-dynamic-pills
-                                  :sok/update-amp-boundaries
-                                  :sok/update-imcra-boundaries
-                                  :sok/update-meow-boundaries
-                                  :map/join-keyed-layers
-                                  :map/join-rich-layers]
-     :dispatch-n [[:map/initialise-display]
-                  [:transect/maybe-query]]}
-    {:when :seen? :events :ui/hide-loading
-     :dispatch-n [[:welcome-layer/open]
-                  [:display.outage-message/open true]]
-     :halt? true}
-    {:when :seen-any-of? :events [:ajax/default-err-handler] :dispatch [:loading-failed] :halt? true}]})
+(defn apply-deployment-config
+  "Store the deployment config in app-db and apply what it says about the state:
+   its :initial-state (deep-merged), its :url-paths (merged over the base paths),
+   and its map CRS, centre, zoom, zoom limits, bounds and max bounds. Used at boot and again
+   on :re-boot, since a reset starts from the default db, which knows nothing
+   about the deployment."
+  [db {:keys [initial-state url-paths] :as deployment-config}]
+  (cond-> db
+    deployment-config
+    (-> (assoc :deployment-config deployment-config)
+        (merge-in initial-state)
+        (update-in [:config :url-paths] merge url-paths)
+        (update :map merge (select-keys (:map deployment-config) [:crs :center :zoom :min-zoom :max-zoom :bounds :max-bounds])))))
 
-(defn boot-flow-save-state [shortcode]
-  {:first-dispatch [:ui/show-loading]
-   :rules
-   [{:when :seen? :events :ui/show-loading :dispatch [:construct-urls]}
-    {:when :seen? :events :construct-urls :dispatch [:get-save-state shortcode [:load-hash-state]]}
-    {:when :seen? :events :load-hash-state
-     :dispatch-n [[:initialise-layers]
-                  [:sok/get-habitat-statistics]
-                  [:sok/get-bathymetry-statistics]
-                  [:sok/get-habitat-observations]]}
-    {:when :seen-all-of? :events [:map/update-base-layers
-                                  :map/update-base-layer-groups]
-     :dispatch [:map/update-grouped-base-layers]}
-    {:when :seen-all-of? :events [:map/update-layers
-                                  :map/update-keyed-layers
-                                  :map/update-rich-layers]
-     :dispatch-n [[:map/join-keyed-layers]
-                  [:map/join-rich-layers]]}
-    {:when :seen-all-of? :events [:map/update-grouped-base-layers
-                                  :map/update-layers
-                                  :map/update-organisations
-                                  :map/update-classifications
-                                  :map/update-descriptors
-                                  :map/update-categories
-                                  :map/update-keyed-layers
-                                  :map/update-region-reports
-                                  :update-dynamic-pills
-                                  :sok/update-amp-boundaries
-                                  :sok/update-imcra-boundaries
-                                  :sok/update-meow-boundaries
-                                  :map/join-keyed-layers
-                                  :map/join-rich-layers]
-     :dispatch-n [[:map/initialise-display]
-                  [:transect/maybe-query]]}
-    {:when :seen? :events :ui/hide-loading
-     :dispatch-n [[:welcome-layer/open]
-                  [:display.outage-message/open true]]
-     :halt? true}
-    {:when :seen-any-of? :events [:ajax/default-err-handler] :dispatch [:loading-failed] :halt? true}]})
-
-(defn construct-urls [db _]
-  (let [{:keys
-         [site-configuration
-          layer
-          base-layer
-          base-layer-group
-          organisation
-          classification
-          region-stats
-          descriptor
-          save-state
-          category
-          keyed-layers
-          rich-layers
-          region-reports
-          dynamic-pills
-          layer-legend
-          amp-boundaries
-          imcra-boundaries
-          meow-boundaries
-          habitat-statistics
-          bathymetry-statistics
-          habitat-observations
-          cql-filter-values
-          dynamic-pill-region-control-values
-          layer-previews
-          story-maps
-          region-report-pages]}
-        (get-in db [:config :url-paths])
-        {:keys [api-url-base media-url-base wordpress-url-base _img-url-base]} (get-in db [:config :url-base])]
-    (assoc-in
-     db [:config :urls]
-     {:site-configuration-url      (str api-url-base site-configuration)
-      :layer-url                   (str api-url-base layer)
-      :base-layer-url              (str api-url-base base-layer)
-      :base-layer-group-url        (str api-url-base base-layer-group)
-      :organisation-url            (str api-url-base organisation)
-      :classification-url          (str api-url-base classification)
-      :region-stats-url            (str api-url-base region-stats)
-      :descriptor-url              (str api-url-base descriptor)
-      :save-state-url              (str api-url-base save-state)
-      :category-url                (str api-url-base category)
-      :keyed-layers-url            (str api-url-base keyed-layers)
-      :rich-layers-url             (str api-url-base rich-layers)
-      :region-reports-url          (str api-url-base region-reports)
-      :dynamic-pills-url           (str api-url-base dynamic-pills)
-      :layer-legend-url            (str api-url-base layer-legend)
-      :amp-boundaries-url          (str api-url-base amp-boundaries)
-      :imcra-boundaries-url        (str api-url-base imcra-boundaries)
-      :meow-boundaries-url         (str api-url-base meow-boundaries)
-      :habitat-statistics-url      (str api-url-base habitat-statistics)
-      :bathymetry-statistics-url   (str api-url-base bathymetry-statistics)
-      :habitat-observations-url    (str api-url-base habitat-observations)
-      :cql-filter-values-url       (str api-url-base cql-filter-values)
-      :dynamic-pill-region-control-values-url (str api-url-base dynamic-pill-region-control-values)
-      :layer-previews-url          (str media-url-base layer-previews)
-      :story-maps-url              (str wordpress-url-base story-maps)
-      :region-report-pages-url     (str wordpress-url-base region-report-pages)})))
-
-(defn boot [{:keys [save-code hash-code] {:keys [seamap-app-state]} :local-storage/get} [_ api-url-base media-url-base wordpress-url-base img-url-base]]
-  {:db         (assoc-in
-                db/default-db [:config :url-base]
+(defn initial-db
+  "The app-db a deployment boots with: the base schema with the runtime URL bases
+   and the deployment config applied."
+  [api-url-base media-url-base wordpress-url-base img-url-base deployment-config]
+  (-> db/default-db
+      (assoc-in [:config :url-base]
                 {:api-url-base       api-url-base
                  :media-url-base     media-url-base
                  :wordpress-url-base wordpress-url-base
                  :img-url-base       img-url-base})
-   :async-flow (cond ; Choose async boot flow based on what information we have for the DB:
-                 (seq save-code)    (boot-flow-save-state save-code)    ; A shortform save-code that can be used to query for a hash-code
-                 (seq hash-code)    (boot-flow-hash-state hash-code)    ; A hash-code that can be decoded into th DB's initial state
-                 (seq seamap-app-state) (boot-flow-hash-state seamap-app-state) ; Same as hash-code, except that we use the one stored in local storage
-                 :else              (boot-flow))})                      ; No information, so we start with an empty DB
+      (apply-deployment-config deployment-config)))
+
+(defn boot
+  "Boot a deployment. The boot flow (requests to make, events to wait for, what to
+   dispatch once loaded) is built by imas-seamap.boot from the deployment config's
+   features and branding."
+  [{:keys [save-code hash-code] {:keys [seamap-app-state]} :local-storage/get} [_ api-url-base media-url-base wordpress-url-base img-url-base & [deployment-config]]]
+  (let [opts (boot/options deployment-config)]
+    {:db         (initial-db api-url-base media-url-base wordpress-url-base img-url-base deployment-config)
+     :async-flow (cond ; Choose async boot flow based on what information we have for the DB:
+                   (seq save-code)        (boot/flow opts :save-state save-code)        ; A shortform save-code that can be used to query for a hash-code
+                   (seq hash-code)        (boot/flow opts :hash-state hash-code)        ; A hash-code that can be decoded into the DB's initial state
+                   (seq seamap-app-state) (boot/flow opts :hash-state seamap-app-state) ; Same as hash-code, except that we use the one stored in local storage
+                   :else                  (boot/flow opts :fresh nil))}))               ; No information, so we start with an empty DB
 
 (defn merge-state
   "Takes a hash-code and merges it into the current application state."
   [{:keys [db]} [_ hash-code]]
-  (let [parsed-state (-> (parse-state hash-code)
+  (let [parsed-state (-> (parse-state hash-code (get-in db [:deployment-config :features]))
                          (dissoc :story-maps))
         parsed-state (-> parsed-state
                          (update
@@ -276,6 +131,7 @@
 
 (defn re-boot [{:keys [db]} _]
   (let [db (merge-in db/default-db (ajax-loaded-info db))
+        db (apply-deployment-config db (:deployment-config db))
         startup-layers (get-in db [:map :keyed-layers :startup] [])
         db (-> db
                (assoc-in [:map :active-layers] startup-layers)
@@ -304,7 +160,7 @@
 
 (defn load-hash-state
   [{:keys [db]} [_ hash-code]]
-  (let [db (merge-in db (parse-state hash-code))]
+  (let [db (merge-in db (parse-state hash-code (get-in db [:deployment-config :features])))]
     (merge
      {:db db}
      (when (and hash-code (not= hash-code "null"))
@@ -326,104 +182,18 @@
 (defn get-save-state-success [_ [_ dispatch save-state]]
   {:dispatch (conj dispatch (-> save-state first :hashstate))})
 
-(defn initialise-layers [{:keys [db]} _]
-  (let [{:keys [site-configuration-url
-                layer-url
-                base-layer-url
-                base-layer-group-url
-                organisation-url
-                classification-url
-                descriptor-url
-                category-url
-                keyed-layers-url
-                rich-layers-url
-                region-reports-url
-                dynamic-pills-url
-                amp-boundaries-url
-                imcra-boundaries-url
-                meow-boundaries-url
-                story-maps-url]} (get-in db [:config :urls])]
+(defn initialise-layers
+  "Requests the data every deployment needs plus whatever its enabled features
+   contribute (see imas-seamap.boot/requests)."
+  [{:keys [db]} _]
+  (let [urls (get-in db [:config :urls])]
     {:db         db
-     :http-xhrio [{:method          :get
-                   :uri             site-configuration-url
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:update-site-configuration]
-                   :on-failure      [:update-site-configuration/error-handler]}
-                  {:method          :get
-                   :uri             layer-url
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:map/update-layers]
-                   :on-failure      [:ajax/default-err-handler]}
-                  {:method          :get
-                   :uri             base-layer-url
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:map/update-base-layers]
-                   :on-failure      [:ajax/default-err-handler]}
-                  {:method          :get
-                   :uri             base-layer-group-url
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:map/update-base-layer-groups]
-                   :on-failure      [:ajax/default-err-handler]}
-                  {:method          :get
-                   :uri             descriptor-url
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:map/update-descriptors]
-                   :on-failure      [:ajax/default-err-handler]}
-                  {:method          :get
-                   :uri             classification-url
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:map/update-classifications]
-                   :on-failure      [:ajax/default-err-handler]}
-                  {:method          :get
-                   :uri             organisation-url
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:map/update-organisations]
-                   :on-failure      [:ajax/default-err-handler]}
-                  {:method          :get
-                   :uri             category-url
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:map/update-categories]
-                   :on-failure      [:ajax/default-err-handler]}
-                  {:method          :get
-                   :uri             keyed-layers-url
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:map/update-keyed-layers]
-                   :on-failure      [:ajax/default-err-handler]}
-                  {:method          :get
-                   :uri             rich-layers-url
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:map/update-rich-layers]
-                   :on-failure      [:ajax/default-err-handler]}
-                  {:method          :get
-                   :uri             region-reports-url
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:map/update-region-reports]
-                   :on-failure      [:ajax/default-err-handler]}
-                  {:method          :get
-                   :uri             dynamic-pills-url
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:update-dynamic-pills]
-                   :on-failure      [:ajax/default-err-handler]}
-                  {:method          :get
-                   :uri             amp-boundaries-url
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:sok/update-amp-boundaries]
-                   :on-failure      [:ajax/default-err-handler]}
-                  {:method          :get
-                   :uri             imcra-boundaries-url
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:sok/update-imcra-boundaries]
-                   :on-failure      [:ajax/default-err-handler]}
-                  {:method          :get
-                   :uri             meow-boundaries-url
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:sok/update-meow-boundaries]
-                   :on-failure      [:ajax/default-err-handler]}
-                  {:method          :get
-                   :uri             story-maps-url
-                   :response-format (ajax/json-response-format {:keywords? true})
-                   :on-success      [:sm/update-featured-maps]
-                   :on-failure      [:sm/update-featured-maps []]}]}))
+     :http-xhrio (vec (for [{:keys [url on-success on-failure]} (boot/requests (get-in db [:deployment-config :features]))]
+                        {:method          :get
+                         :uri             (get urls url)
+                         :response-format (ajax/json-response-format {:keywords? true})
+                         :on-success      on-success
+                         :on-failure      on-failure}))}))
 
 (defn help-layer-toggle [db _]
   (update-in db [:display :help-overlay] not))
@@ -439,9 +209,14 @@
   (if-not (and (:seen-welcome cookies) (not force-open))
     {:db (assoc-in db [:display :welcome-overlay] true)}))
 
-(defn welcome-layer-close [{:keys [db]} [_ dont-show-again?]]
-  (cond-> {:db (assoc-in db [:display :welcome-overlay] false)}
-    dont-show-again? (assoc :cookie/set {:name :seen-welcome :value true}))) ; Can't do a simple :cookie/set `:value dont-show-again?` because that sets the value of the cookie to "false" instead of false, which is truthy. Better to only set the cookie if we are given a value.
+(defn welcome-layer-close
+  "Close the welcome dialogue, remembering not to show it again when asked to and
+   the deployment's welcome config does not say :remember? false (TMA shows its
+   acknowledgement on every visit)."
+  [{:keys [db]} [_ dont-show-again?]]
+  (let [remember? (not (false? (get-in db [:deployment-config :branding :welcome :remember?])))]
+    (cond-> {:db (assoc-in db [:display :welcome-overlay] false)}
+      (and dont-show-again? remember?) (assoc :cookie/set {:name :seen-welcome :value true})))) ; Can't do a simple :cookie/set `:value dont-show-again?` because that sets the value of the cookie to "false" instead of false, which is truthy. Better to only set the cookie if we are given a value.
 
 (defn layer-show-info [{:keys [db]} [_ layer]]
   ;; `layer` is the catalogue layer; the card displays the rich-layer's

@@ -3,6 +3,7 @@
 ;;; Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 (ns imas-seamap.map.utils
   (:require [cemerick.url :as url]
+            [imas-seamap.map.resolvers :as resolvers]
             [clojure.string :as string]
             [clojure.set :as set]
             [goog.dom.xml :as gxml]
@@ -824,20 +825,36 @@
      (assoc m layer (or (:displayed-layer (rich-layer-fn layer)) layer)))
    {} layers))
 
+(defn displayed-layers-lookup
+  "The {catalogue-layer displayed-layer} lookup for a map, read from app-db: the
+   event-handler counterpart of the :map.layer/displayed-layers-lookup
+   subscription. Rich layers resolve to their selected view, then the active
+   displayed-layer resolvers apply (see imas-seamap.map.resolvers)."
+  ([db] (displayed-layers-lookup db nil))
+  ([db map-id]
+   (let [features (get-in db [:deployment-config :features])
+         lookup   (layer-displayed-layers-lookup (get-in db [:map :layers]) (rich-layer-fn db))]
+     (resolvers/apply-resolvers lookup features map-id (resolvers/inputs features db map-id)))))
+
 ; TODO: Refactor so that `db` isn't a necessary argument
 (defn displayed-layers-under-point
   "From the list of visible layers on the map, get the layers displayed on the map
    under the current point.
 
-   The current point can matter for things like split view layers."
-  [visible-layers point db]
-  (let [ctx (db->ctx db)]
-    (map
-     (fn [layer]
-       (if (layer->rich-layer? layer ctx)
-         (rich-layer->layer-under-point (layer->rich-layer layer ctx) point ctx)
-         layer))
-     visible-layers)))
+   The current point can matter for things like split view layers. The result is
+   then passed through the displayed-layer resolvers for `map-id` (a layer the
+   resolvers don't know is returned as is)."
+  ([visible-layers point db] (displayed-layers-under-point visible-layers point db nil))
+  ([visible-layers point db map-id]
+   (let [ctx    (db->ctx db)
+         lookup (displayed-layers-lookup db map-id)]
+     (map
+      (fn [layer]
+        (let [under-point (if (layer->rich-layer? layer ctx)
+                            (rich-layer->layer-under-point (layer->rich-layer layer ctx) point ctx)
+                            layer)]
+          (get lookup under-point under-point)))
+      visible-layers))))
 
 (defn layer->dynamic-pills
   "Returns the dynamic pills for a layer."

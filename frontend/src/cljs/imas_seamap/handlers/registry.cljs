@@ -1,34 +1,123 @@
 ;;; Seamap: view and interact with Australian coastal habitat data
 ;;; Copyright (c) 2017, Institute of Marine & Antarctic Studies.  Written by Condense Pty Ltd.
 ;;; Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
-(ns imas-seamap.tas-marine-atlas.core
-  (:require [imas-seamap.core :refer [root]]
-            [reagent.core :as r]
-            [re-frame.core :as re-frame]
-            [re-frame.db]
-            [day8.re-frame.async-flow-fx]
-            [day8.re-frame.http-fx]
-            ["@blueprintjs/core" :as Blueprint]
+(ns imas-seamap.handlers.registry
+  "Registration of re-frame subscriptions and event handlers, driven by the
+   deployment's feature set.
+
+   `base-handlers` are what every deployment gets. Each feature in
+   `feature-handlers` contributes a {:subs {...} :events {...}} map, merged in
+   `feature-order`; a later map may override an earlier key, which is logged in
+   dev. Finally a deployment may pass its own override map (boot flows and
+   persisted-state handlers, until those become extension points too: see
+   docs/configuration-driven-refactor-proposal.md sections 5 to 7).
+
+   The result for each deployment is checked against the hand-written
+   `config-handlers` maps it replaced by scripts/handler-diff.clj.
+
+   Handler value shapes, as before:
+   - sub:   a handler fn, or a vector of reg-sub args (signals then handler)
+   - event: a handler fn (reg-event-db), or a vector [fx-handler & interceptors]
+            (reg-event-fx)"
+  (:require [re-frame.core :as re-frame]
             [imas-seamap.analytics :refer [analytics-for]]
-            [imas-seamap.blueprint :refer [hotkeys-provider]]
+            [imas-seamap.handlers.merge :as merge]
             [imas-seamap.events :as events]
-            [imas-seamap.tas-marine-atlas.events :as tmaevents]
-            [imas-seamap.fx]
             [imas-seamap.interceptors :refer [debug-excluding]]
             [imas-seamap.map.events :as mevents]
             [imas-seamap.map.subs :as msubs]
-            [imas-seamap.reload :as reload]
-            [imas-seamap.story-maps.events :as smevents]
-            [imas-seamap.story-maps.subs :as smsubs]
-            [imas-seamap.protocols]
             [imas-seamap.subs :as subs]
-            [imas-seamap.tas-marine-atlas.subs :as tmasubs]
-            [imas-seamap.tas-marine-atlas.views :refer [layout-app]]
-            [imas-seamap.config :as config]
-            [imas-seamap.components :as components]))
+            [imas-seamap.state-of-knowledge.registry :as sok-registry]
+            [imas-seamap.story-maps.registry :as sm-registry]
+            [imas-seamap.tas-marine-atlas.registry :as dir-registry]
+            [imas-seamap.natural-hazards-atlas.registry :as nhat-registry]))
 
+;;; =============================================================================
+;;; Interceptors
+;;; =============================================================================
 
-(def config-handlers
+(def events-for-analytics
+  "Events reported to analytics in production builds. The union of the lists the
+   deployments used to keep separately; an event a deployment never dispatches
+   is never reported."
+  [:help-layer/open
+   :map.layer/load-error
+   :map/clicked
+   :map/pan-to-layer
+   :map.layer/metadata-click
+   :map/add-layer
+   :map/remove-layer
+   :map/toggle-layer
+   :map/toggle-layer-visibility
+   :transect.plot/toggle-visibility
+   :transect/query
+   :download-click
+   :data-in-region/get
+   :sm/featured-map])
+
+(def standard-interceptors
+  "Dev: event logging, minus the chatty events below (the union of what the
+   deployments excluded). Prod: analytics."
+  [(when ^boolean goog.DEBUG (debug-excluding
+                              :transect.plot/mousemove
+                              :ui/mouse-pos
+                              :map.layer/load-start
+                              :map.layer/tile-load-start
+                              :map.layer/load-error
+                              :map.layer/load-finished
+                              :map/update-preview-layer
+                              :boot
+                              :ui/show-loading
+                              :ui/hide-loading
+                              :initialise-layers
+                              :map/update-layers
+                              :map/update-base-layers
+                              :map/update-base-layer-groups
+                              :map/update-descriptors
+                              :map/update-classifications
+                              :map/update-organisations
+                              :map/update-categories
+                              :map/update-keyed-layers
+                              :sok/update-amp-boundaries
+                              :sok/update-imcra-boundaries
+                              :sok/update-meow-boundaries
+                              :load-hash-state
+                              :map/update-map-view
+                              :map/initialise-display
+                              :sok/get-habitat-statistics
+                              :sok/get-bathymetry-statistics
+                              :sok/get-habitat-observations
+                              :transect/maybe-query
+                              :welcome-layer/open
+                              :map/update-leaflet-map
+                              :maybe-autosave
+                              :cookie-set-no-on-success
+                              :map/view-updated))
+   (when-not ^boolean goog.DEBUG (analytics-for events-for-analytics))])
+
+(defn register-handlers!
+  "Register a {:subs {...} :events {...}} map with re-frame."
+  [{:keys [subs events]}]
+  (doseq [[sym handler] subs]
+    (if (sequential? handler)
+      (apply re-frame/reg-sub sym handler)
+      (re-frame/reg-sub sym handler)))
+  (doseq [[sym handler] events]
+    (if (sequential? handler)
+      (re-frame/reg-event-fx
+       sym
+       [(rest handler) standard-interceptors]
+       (first handler))
+      (re-frame/reg-event-db
+       sym
+       standard-interceptors
+       handler))))
+
+;;; =============================================================================
+;;; Base handlers: every deployment
+;;; =============================================================================
+
+(def base-handlers
   {:subs
    {:map/props                            msubs/map-props
     :map/rich-layers-side-by-side-views   [:<- [::msubs/enhanced-rich-layers]
@@ -48,21 +137,13 @@
                                            :<- [:map.layer/displayed-layers-lookup]
                                            :<- [:map.layer/legend]
                                            msubs/layer-visible-layers-legends]
-    :map.layer/visible-side-by-side-layers-legends [:<- [::msubs/visible-layers]
-                                                    :<- [::msubs/enhanced-rich-layers]
-                                                    :<- [:map.layer/legend]
-                                                    msubs/layer-visible-side-by-side-layers-legends]
-    :map.layer/displayed-layers-lookup    [:<- [::msubs/enhanced-rich-layers]
-                                           :<- [:dbsubs.map/layers]
+    :map.layer/displayed-layers-lookup    [msubs/layer-displayed-layers-lookup-signals
                                            msubs/layer-displayed-layers-lookup]
     :map.layer.selection/info             msubs/layer-selection-info
     :map.feature/info                     subs/feature-info
     ;:map/region-stats                     msubs/region-stats
     :map/viewport-only?                   msubs/viewport-only?
     :map.print/is-printing?               msubs/print-is-printing?
-    :sok/boundary-layer-filter            (fn [] #(identity nil)) ; no-op hack. State of knowledge is unused in Tas Marine Atlas, but the sub is required by catalogue-layers component in map views
-    :sm/featured-maps                     smsubs/featured-maps
-    :sm/featured-map                      smsubs/featured-map
     :sorting/info                         subs/sorting-info
     :download/info                        subs/download-info
     :transect/info                        subs/transect-info
@@ -70,7 +151,7 @@
     :transect.plot/show?                  subs/transect-show?
     :display.outage-message/open?         subs/display-outage-message-open?
     :help-layer/open?                     subs/help-layer-open?
-    :welcome-layer/open?                  tmasubs/welcome-layer-open?
+    :welcome-layer/open?                  subs/welcome-layer-open?
     :left-drawer/open?                    subs/left-drawer-open?
     :left-drawer/tab                      subs/left-drawer-tab
     :layers-search-omnibar/open?          subs/layers-search-omnibar-open?
@@ -79,26 +160,28 @@
     :ui/preview-layer-url                 subs/preview-layer-url
     :ui/sidebar                           subs/sidebar-state
     :ui/right-sidebar                     subs/right-sidebar
+    :ui/open-pill                         subs/open-pill
     :ui/mouse-pos                         subs/mouse-pos
     :ui/settings-overlay                  subs/settings-overlay
-    :ui/pinned-legends?                   subs/pinned-legends?
-    :ui/pinned-legends-scale              subs/pinned-legends-scale
     :ui/split-layer-range-value           subs/split-layer-range-value
     :dynamic-pills                        subs/dynamic-pills
     :site-configuration/outage-message    subs/site-configuration-outage-message
+    :site-configuration/data-providers    subs/site-configuration-data-providers
     :app/loading?                         subs/app-loading?
     :app/load-normal-msg                  subs/load-normal-msg
     :app/load-error-msg                   subs/load-error-msg
     :info/message                         subs/user-message
     :autosave?                            subs/autosave?
-    :url-base                             subs/url-base
-    :data-in-region/data                  tmasubs/data-in-region}
+    :url-base                             subs/url-base}
 
    :events
-   {:boot                                 [tmaevents/boot (re-frame/inject-cofx :save-code) (re-frame/inject-cofx :hash-code) (re-frame/inject-cofx :local-storage/get [:seamap-app-state])]
-    :construct-urls                       tmaevents/construct-urls
-    :merge-state                          [tmaevents/merge-state]
-    :re-boot                              [tmaevents/re-boot]
+   {:boot                                 [events/boot
+                                           (re-frame/inject-cofx :save-code)
+                                           (re-frame/inject-cofx :hash-code)
+                                           (re-frame/inject-cofx :local-storage/get [:seamap-app-state])]
+    :construct-urls                       events/construct-urls
+    :merge-state                          [events/merge-state]
+    :re-boot                              [events/re-boot]
     :ajax/default-success-handler         (fn [db [_ arg]] (js/console.log arg) db)
     :ajax/default-err-handler             (fn [db [_ arg]] (js/console.error arg) db)
     ;;; we ignore success/failure of cookie setting; these are fired by default, so just ignore:
@@ -108,7 +191,7 @@
     :get-save-state                       [events/get-save-state]
     :get-save-state-success               [events/get-save-state-success]
     :initialise-db                        [events/initialise-db]
-    :initialise-layers                    [tmaevents/initialise-layers]
+    :initialise-layers                    [events/initialise-layers]
     :loading-failed                       events/loading-failed
     :update-dynamic-pills                 events/update-dynamic-pills
     :update-site-configuration            events/update-site-configuration
@@ -117,12 +200,14 @@
     :help-layer/toggle                    events/help-layer-toggle
     :help-layer/open                      events/help-layer-open
     :help-layer/close                     events/help-layer-close
-    :welcome-layer/close                  tmaevents/welcome-layer-close
-    :create-save-state                    [tmaevents/create-save-state]
+    :welcome-layer/open                   [events/welcome-layer-open
+                                           (re-frame/inject-cofx :cookie/get [:seen-welcome])]
+    :welcome-layer/close                  [events/welcome-layer-close]
+    :create-save-state                    [events/create-save-state]
     :create-save-state-success            [events/create-save-state-success]
     :create-save-state-failure            [events/create-save-state-failure]
     :toggle-autosave                      [events/toggle-autosave]
-    :maybe-autosave                       [tmaevents/maybe-autosave]
+    :maybe-autosave                       [events/maybe-autosave]
     :info/show-message                    [events/show-message]
     :info/clear-message                   events/clear-message
     :transect/query                       [events/transect-query]
@@ -172,18 +257,19 @@
     :map.layer/get-legend-success         mevents/get-layer-legend-success
     :map.layer/get-legend-error           mevents/get-layer-legend-error
     :map.layer.legend/toggle              [mevents/toggle-legend-display]
-    :map.layer.selection/enable           tmaevents/map-start-selecting
+    :map.layer.selection/enable           [mevents/map-start-selecting]
     :map.layer.selection/disable          mevents/map-cancel-selecting
-    :map.layer.selection/clear            [tmaevents/map-clear-selection]
-    :map.layer.selection/finalise         [tmaevents/map-finalise-selection]
+    :map.layer.selection/clear            mevents/map-clear-selection
+    :map.layer.selection/maybe-clear      [mevents/map-maybe-clear-selection]
+    :map.layer.selection/finalise         [mevents/map-finalise-selection]
     :map.layer.selection/toggle           [mevents/map-toggle-selecting]
     :map.rich-layer/tab                   [mevents/rich-layer-tab]
-    :map.rich-layer/alternate-views-selected [mevents/rich-layer-alternate-views-selected]
-    :map.rich-layer/timeline-selected        [mevents/rich-layer-timeline-selected]
-    :map.rich-layer/control-selected         [mevents/rich-layer-control-selected]
+    :map.rich-layer/alternate-views-selected      [mevents/rich-layer-alternate-views-selected]
+    :map.rich-layer/timeline-selected             [mevents/rich-layer-timeline-selected]
+    :map.rich-layer/control-selected              [mevents/rich-layer-control-selected]
     :map.rich-layer/side-by-side-views-selected   [mevents/rich-layer-side-by-side-views-selected]
-    :map.rich-layer/reset-filters            [mevents/rich-layer-reset-filters]
-    :map.rich-layer/configure                [mevents/rich-layer-configure]
+    :map.rich-layer/reset-filters                 [mevents/rich-layer-reset-filters]
+    :map.rich-layer/configure                     [mevents/rich-layer-configure]
     :map.rich-layer/get-cql-filter-values         [mevents/rich-layer-get-cql-filter-values]
     :map.rich-layer/get-cql-filter-values-success mevents/rich-layer-get-cql-filter-values-success
     :map.region-stats/select-habitat      mevents/region-stats-select-habitat
@@ -197,8 +283,9 @@
     :map/update-categories                mevents/update-categories
     :map/update-keyed-layers              mevents/update-keyed-layers
     :map/update-rich-layers               mevents/update-rich-layers
+    :map/update-region-reports            mevents/update-region-reports
     :map/update-preview-layer             mevents/update-preview-layer
-    :map/initialise-display               [tmaevents/show-initial-layers]
+    :map/initialise-display               [mevents/show-initial-layers]
     :map/join-keyed-layers                mevents/join-keyed-layers
     :map/join-rich-layers                 mevents/join-rich-layers
     :map/pan-to-layer                     [mevents/zoom-to-layer]
@@ -216,10 +303,7 @@
     :map/toggle-viewport-only             [mevents/toggle-viewport-only]
     :map/set-popup-dimensions             [mevents/set-popup-dimensions]
     :map/pan-to-popup                     [mevents/pan-to-popup]
-    :sm/update-featured-maps              smevents/update-featured-maps
-    :sm/featured-map                      [smevents/featured-map]
-    :sm.featured-map/open                 [smevents/featured-map-open]
-    :ui/show-loading                      tmaevents/loading-screen
+    :ui/show-loading                      events/loading-screen
     :ui/hide-loading                      events/application-loaded
     :ui.catalogue/select-tab              [events/catalogue-select-tab]
     :ui.catalogue/toggle-node             [events/catalogue-toggle-node]
@@ -235,10 +319,9 @@
     :ui.right-sidebar/pop                 events/right-sidebar-pop
     :ui.right-sidebar/bring-to-front      events/right-sidebar-bring-to-front
     :ui.right-sidebar/remove              events/right-sidebar-remove
+    :ui/open-pill                         events/open-pill
     :ui/mouse-pos                         events/mouse-pos
     :ui/settings-overlay                  events/settings-overlay
-    :ui/pinned-legends?                   [events/pinned-legends?]
-    :ui/pinned-legends-scale              [events/pinned-legends-scale]
     :ui/split-layer-range-value           [events/split-layer-range-value]
     :imas-seamap.components/selection-list-reorder [events/selection-list-reorder] ; TODO: Remove event, unused
     :left-drawer/toggle                   [events/left-drawer-toggle]
@@ -246,100 +329,99 @@
     :left-drawer/close                    [events/left-drawer-close]
     :left-drawer/tab                      [events/left-drawer-tab]
     :dynamic-pill/active                  [events/dynamic-pill-active]
+    :dynamic-pill.region-control/get-values [events/dynamic-pill-region-control-get-values]
+    :dynamic-pill.region-control/get-values-success events/dynamic-pill-region-control-get-values-success
+    :dynamic-pill.region-control/value    [events/dynamic-pill-region-control-value]
     :layers-search-omnibar/toggle         events/layers-search-omnibar-toggle
     :layers-search-omnibar/open           events/layers-search-omnibar-open
     :layers-search-omnibar/close          events/layers-search-omnibar-close
-    :data-in-region/open                  [tmaevents/data-in-region-open]
-    :data-in-region/get                   [tmaevents/get-data-in-region]
-    :data-in-region/got                   tmaevents/got-data-in-region}})
+    :download-click                       (fn [db [_ {:keys [_link]}]] db)}})
 
-(def events-for-analytics
-  [:help-layer/open
-   :map.layer/load-error
-   :map/clicked
-   :map/pan-to-layer
-   :map.layer/metadata-click
-   :map/add-layer
-   :map/remove-layer
-   :map/toggle-layer
-   :map/toggle-layer-visibility
-   :transect.plot/toggle-visibility
-   :transect/query
-   :download-click
-   :data-in-region/get
-   :sm/featured-map])
+;;; =============================================================================
+;;; Feature handlers owned by core namespaces
+;;; =============================================================================
 
-(def standard-interceptors
-  [(when ^boolean goog.DEBUG (debug-excluding
-                              :transect.plot/mousemove
-                              :ui/mouse-pos
-                              :map.layer/load-start
-                              :map.layer/tile-load-start
-                              :map.layer/load-error
-                              :map.layer/load-finished
-                              :map/update-preview-layer
-                              :boot
-                              :ui/show-loading
-                              :ui/hide-loading
-                              :initialise-layers
-                              :map/update-layers
-                              :map/update-base-layers
-                              :map/update-base-layer-groups
-                              :map/update-descriptors
-                              :map/update-classifications
-                              :map/update-organisations
-                              :map/update-categories
-                              :map/update-keyed-layers
-                              :load-hash-state
-                              :map/update-map-view
-                              :map/initialise-display
-                              :transect/maybe-query
-                              :map/update-leaflet-map
-                              :maybe-autosave))
-   (when-not ^boolean goog.DEBUG (analytics-for events-for-analytics))])
+(def time-dimension-handlers
+  "Leaflet TimeDimension support for time-series layers (:feature/time-dimension)."
+  {:subs
+   {:map.time/timeseries-layers           [:<- [:dbsubs.map/active-layers] msubs/timeseries-layers]
+    :map.time/show-time-slider?           [:<- [:map.time/timeseries-layers] msubs/show-time-slider?]
+    :map.time/current-time                msubs/current-time
+    :map.time/is-playing?                 msubs/time-is-playing?
+    :map.time/is-loading?                 msubs/time-is-loading?}
 
-(defn register-handlers! [{:keys [subs events]}]
-  (doseq [[sym handler] subs]
-    (if (sequential? handler)
-      (apply re-frame/reg-sub sym handler)
-      (re-frame/reg-sub sym handler)))
-  (doseq [[sym handler] events]
-    (if (sequential? handler)
-      (re-frame/reg-event-fx
-       sym
-       [(rest handler) standard-interceptors]
-       (first handler))
-      (re-frame/reg-event-db
-       sym
-       standard-interceptors
-       handler))))
+   :events
+   {:map.time/current-time                [mevents/time-set-current-time]
+    :map.time/play                        mevents/time-play
+    :map.time/pause                       [mevents/time-pause]
+    :map.time/is-loading?                 mevents/time-is-loading?
+    :map.time/time-dimension-ref          mevents/time-dimension-ref
+    :map.time/time-dimension-control-ref  mevents/time-dimension-control-ref}})
 
-(defn mount-root []
-  (re-frame/clear-subscription-cache!)
-  (Blueprint/FocusStyleManager.onlyShowFocusOnTabs)
-  (js/document.body.classList.add "tas-marine-atlas")
-  (.render
-   @root
-   (r/as-element [hotkeys-provider
-                  {:renderDialog
-                   (fn [state context-actions]
-                     (r/as-element
-                      [components/hotkeys-render-dialog
-                       {:state           (js->clj state :keywordize-keys true)
-                        :context-actions (js->clj context-actions :keywordize-keys true)}]))}
-                  [:f> layout-app]])))
+(def side-by-side-maps-handlers
+  "Two synchronised maps with a divider (:feature/side-by-side-maps). The
+   :ui.side-by-side/active? event lives with the hazard-layers feature for now,
+   since its only implementation duplicates NHAT's current view for the second map."
+  {:subs
+   {:ui.side-by-side/active?              subs/side-by-side-active?
+    :ui.side-by-side/split-ratio          subs/side-by-side-split-ratio}
 
-(defn dev-setup []
-  (when config/debug?
-    (reset! reload/remount-fn mount-root)
-    (enable-console-print!)
-    (println "dev mode")))
+   :events
+   {:ui.side-by-side/split-ratio          [events/side-by-side-split-ratio]}})
 
-(defn ^:export show-db []
-  @re-frame.db/app-db)
+(def pinned-legends-handlers
+  "Pinned legend panels over the map (:feature/pinned-legends)."
+  {:subs
+   {:map.layer/visible-side-by-side-layers-legends [:<- [::msubs/visible-layers]
+                                                    :<- [::msubs/enhanced-rich-layers]
+                                                    :<- [:map.layer/legend]
+                                                    msubs/layer-visible-side-by-side-layers-legends]
+    :ui/pinned-legends?                   subs/pinned-legends?
+    :ui/pinned-legends-scale              subs/pinned-legends-scale}
 
-(defn ^:export init [api-url-base media-url-base wordpress-url-base img-url-base]
-  (register-handlers! config-handlers)
-  (re-frame/dispatch-sync [:boot api-url-base media-url-base wordpress-url-base img-url-base])
-  (dev-setup)
-  (mount-root))
+   :events
+   {:ui/pinned-legends?                   [events/pinned-legends?]
+    :ui/pinned-legends-scale              [events/pinned-legends-scale]}})
+
+;;; =============================================================================
+;;; Feature registry
+;;; =============================================================================
+
+(def feature-handlers
+  "Feature keyword -> handlers map."
+  {:feature/featured-maps      sm-registry/handlers
+   :feature/state-of-knowledge sok-registry/handlers
+   :feature/data-in-region     dir-registry/handlers
+   :feature/pinned-legends     pinned-legends-handlers
+   :feature/time-dimension     time-dimension-handlers
+   :feature/side-by-side-maps  side-by-side-maps-handlers
+   :feature/hazard-layers      nhat-registry/handlers})
+
+(def feature-order
+  "Registration order. A later feature may override an earlier one's handlers;
+   hazard-layers is last because it overrides time-dimension and side-by-side."
+  [:feature/featured-maps
+   :feature/state-of-knowledge
+   :feature/data-in-region
+   :feature/pinned-legends
+   :feature/time-dimension
+   :feature/side-by-side-maps
+   :feature/hazard-layers])
+
+(defn handlers-for
+  "The complete handlers map for a deployment: `base-handlers`, then the handlers
+   of each enabled feature in `feature-order`, then `deployment-handlers` (which
+   may be nil). See imas-seamap.handlers.merge/handlers-for for the result shape."
+  ([features] (handlers-for features nil))
+  ([features deployment-handlers]
+   (merge/handlers-for base-handlers feature-handlers feature-order features deployment-handlers)))
+
+(defn register-for-deployment!
+  "Register every handler the deployment needs, given its config and optional
+   deployment-specific overrides. Logs the overrides in dev."
+  ([deployment-config] (register-for-deployment! deployment-config nil))
+  ([deployment-config deployment-handlers]
+   (let [{:keys [handlers overrides]} (handlers-for (:features deployment-config) deployment-handlers)]
+     (when (and ^boolean goog.DEBUG (seq overrides))
+       (js/console.info "Handler overrides for" (str (:id deployment-config)) (pr-str overrides)))
+     (register-handlers! handlers))))
