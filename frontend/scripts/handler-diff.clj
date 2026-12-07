@@ -138,6 +138,9 @@
   (or (allowed-changed [id kind k])
       (when (= [kind k] [:subs :map.layer/displayed-layers-lookup])
         "2026-12-02: one signals-fn form that consults the displayed-layer resolvers (NHAT's override became a registered resolver)")
+      (when (and (= kind :events) (= "map.rich-layer" (namespace k))
+                 (#{:tab :alternate-views-selected :timeline-selected :control-selected :side-by-side-views-selected :reset-filters} (keyword (name k))))
+        "2026-12-07: rich-layer interaction handlers moved from imas-seamap.map.events to the browser-free imas-seamap.map.rich-layers (unit-tested in node)")
       (when (and (= kind :events) (boot-handlers k)) "deployment copy replaced by the shared, feature-driven boot handler")))
 
 (def failures (atom 0))

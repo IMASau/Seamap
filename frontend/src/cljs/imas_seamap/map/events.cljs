@@ -11,11 +11,10 @@
    [imas-seamap.blueprint :as b]
    [imas-seamap.interop.dom-to-image :refer [element-to-png]]
    [imas-seamap.interop.leaflet :as leaflet]
+   [imas-seamap.map.rich-layers :as rich-layers :refer [db->ctx enhance-rich-layer layer->rich-layer rich-layer->displayed-layer]]
    [imas-seamap.map.utils :as map-utils :refer [->dynamic-pill
                                                 bounds->projected
                                                 bounds->str:wms
-                                                db->ctx
-                                                enhance-rich-layer
                                                 feature-info-response->display
                                                 ms-to-iso
                                                 has-time-dimension?
@@ -24,12 +23,11 @@
                                                 init-layer-opacities
                                                 layer->cql-filter
                                                 layer->dynamic-pills
-                                                layer->rich-layer layer-name
+                                                layer-name
                                                 leaflet-props map->bounds
                                                 mouseevent->coords
                                                 project-coords
                                                 region-stats-habitat-layer
-                                                rich-layer->displayed-layer
                                                 sort-by-sort-key
                                                 visible-layers]]
    [imas-seamap.utils :as utils :refer [first-where ids->layers index-of]]
@@ -550,89 +548,13 @@
                           (reduce-kv (fn [m k v] (assoc m k (mapv :layer v))) {}))]
     (assoc-in db [:map :keyed-layers] keyed-layers)))
 
-(defn ->rich-layer-control
-  [{:keys [controller_type default_value] :as rich-layer-control}]
-  (let [default_value
-        (if (= controller_type "multi-dropdown")
-          (if default_value
-            (try ; we *try* to parse the default_value as JSON, but if it fails, we just use default_value as is in an array ; TODO: Disgusting hack. I'd like to replace the field with a proper JSONField in the DB, but that would entail a data migration
-              (js->clj (js/JSON.parse default_value))
-              (catch js/Error _ [default_value]))
-            [])
-          default_value)]
-    (->
-     rich-layer-control
-     (set/rename-keys
-      {:cql_property    :cql-property
-       :data_type       :data-type
-       :controller_type :controller-type
-       :default_value   :default-value
-       :show_invalid    :show-invalid?})
-     (assoc :default-value default_value))))
-
-(defn- ->rich-layer
-  [rich-layer]
-  (->
-   rich-layer
-   (set/rename-keys
-    {:alternate_views      :alternate-views
-     :tab_label            :tab-label
-     :slider_label         :slider-label
-     :alternate_view_label :alternate-view-label
-     :layer                :layer-id
-     :side_by_side_views   :side-by-side-views})
-   (update :controls #(mapv ->rich-layer-control %))))
-
-(defn- rich-layer->children
-  "Returns a set of IDs for all the layers the rich layer uses."
-  [{:keys [alternate-views timeline side-by-side-views]}]
-  (set/union
-   (set (map :layer alternate-views))
-   (set (map :layer timeline))
-   (set (map :layer side-by-side-views))))
-
-(defn- rich-layers->rich-layer-children
-  "Converts a list of rich layers to a hashmap, where the keys are the rich layer
-   children IDs, and the values are the parent rich layer IDs.
-   
-   Arguments:
-   * `rich-layers`: [{:layer-id ... :alternate-views ... :timeline ...}]
-   
-   Returns: {child-layer-id #{parent-layer-id ...}}"
-  [rich-layers]
-  (reduce
-   (fn [rich-layer-children {:keys [layer-id] :as rich-layer}]
-     (let [children (rich-layer->children rich-layer)]
-       (reduce
-        (fn [rich-layer-children child]
-          "* rich-layer-children: {child-layer-id #{parent-layer-id ...}}
-           * child: layer-id"
-          (if (get rich-layer-children child)
-            (update rich-layer-children child conj layer-id) ; if already exists, add to set
-            (assoc rich-layer-children child #{layer-id})))  ; if doesn't exist, create set
-        rich-layer-children children)))
-   {} rich-layers))
-
 (defn update-rich-layers [db [_ rich-layers]]
-  (let [rich-layers (mapv ->rich-layer rich-layers)
+  (let [{:keys [rich-layers layer-lookup rich-layer-children]} (rich-layers/index-rich-layers rich-layers)]
+    (-> db
+        (assoc-in [:map :rich-layers :rich-layers] rich-layers)
+        (assoc-in [:map :rich-layers :layer-lookup] layer-lookup)
+        (assoc-in [:map :rich-layer-children] rich-layer-children))))
 
-        rich-layer-children (rich-layers->rich-layer-children rich-layers)
-        
-        layer-lookup ; {layer-id rich-layer-id}
-        (reduce
-         (fn [layer-lookup {:keys [id layer-id] :as rich-layer}]
-           (let [children (rich-layer->children rich-layer)]
-             (as-> layer-lookup layer-lookup
-               (assoc layer-lookup layer-id id)
-               (reduce
-                #(if (get %1 %2) %1 (assoc %1 %2 id)) ; if child is already in the lookup, don't overwrite (e.g. if the child of the rich layer happens to be a rich layer itself)
-                layer-lookup children))))
-         {} rich-layers)]
-    (->
-     db
-     (assoc-in [:map :rich-layers :rich-layers] rich-layers)
-     (assoc-in [:map :rich-layers :layer-lookup] layer-lookup)
-     (assoc-in [:map :rich-layer-children] rich-layer-children))))
 
 (defn update-region-reports [db [_ region-reports]]
   (assoc-in db [:state-of-knowledge :region-reports] region-reports))
@@ -765,7 +687,7 @@
         legends-shown (init-layer-legend-status layers active) ; get legends for all active layers - needed so legends can display in the pinned legends panel when the app loads
         legends-get   (concat
                        (map #(rich-layer->displayed-layer % ctx) legends-shown) ; displayed layers to get legends for
-                       (filter identity (map #(map-utils/rich-layer->side-by-side-views-selected-layer % ctx) legends-shown))) ; get legends for any side-by-side views
+                       (filter identity (map #(rich-layers/rich-layer->side-by-side-views-selected-layer % ctx) legends-shown))) ; get legends for any side-by-side views
         db            (-> db
                           (assoc-in [:map :active-layers] active-layers)
                           (assoc-in [:map :active-base-layer] active-base)
@@ -877,119 +799,33 @@
      (get-in db [:map :controls :download :bbox])      [:map.layer.selection/clear]
      :default                                          [:map.layer.selection/enable])})
 
-(defn rich-layer-tab [{:keys [db]} [_ {:keys [id] :as rich-layer} tab]]
-  {:db       (assoc-in
-              db [:map :rich-layers :states id :tab]
-              tab)
-   :dispatch-n [(when
-                 (and
-                  (= tab "filters")                                                                   ; If we're switching to the filters tab
-                  (nil? (:values (first (get-in db [:map :rich-layers :async-datas id :controls]))))) ; and we don't have any filter values
-                  [:map.rich-layer/get-cql-filter-values rich-layer])                                 ; then get them
-                [:maybe-autosave]]})
+(defn rich-layer-get-cql-filter-values
+  "Fetch the distinct values and valid combinations for the rich layer's
+   effective CQL controls. They are harvested from, and stored against, the
+   rich-layer record defining the controls (the parent, or the selected
+   alternate view's own record: see rich-layers/resolve-branch)."
+  [{:keys [db]} [_ rich-layer]]
+  (let [{:keys [controls] :as rich-layer} (enhance-rich-layer rich-layer (db->ctx db))
+        controls-id (rich-layers/source-id rich-layer :controls)]
+    (if (seq controls)
+      {:http-xhrio
+       {:method          :get
+        :uri             (get-in db [:config :urls :cql-filter-values-url])
+        :params          {:rich-layer-id controls-id}
+        :response-format (ajax/json-response-format)
+        :on-success      [:map.rich-layer/get-cql-filter-values-success controls-id]
+        :on-failure      [:ajax/default-err-handler]}}
+      {})))
 
-(defn rich-layer-get-cql-filter-values [{:keys [db]} [_ {:keys [id controls] :as rich-layer}]]
-  (if (seq controls)
-    {:http-xhrio
-     {:method          :get
-      :uri             (get-in db [:config :urls :cql-filter-values-url])
-      :params          {:rich-layer-id id}
-      :response-format (ajax/json-response-format)
-      :on-success      [:map.rich-layer/get-cql-filter-values-success rich-layer]
-      :on-failure      [:ajax/default-err-handler]}}
-    {:dispatch [:map.rich-layer/get-cql-filter-values-success rich-layer {"values" {} "filter_combinations" []}]}))
-
-(defn rich-layer-get-cql-filter-values-success [db [_ {:keys [id] :as _rich-layer} {:strs [values filter_combinations]}]]
+(defn rich-layer-get-cql-filter-values-success [db [_ rich-layer-id {:strs [values filter_combinations]}]]
   (let [values (keywordize-keys values)]
     (as-> db db
-     (reduce
-      (fn [db {:keys [cql_property values]}]
-        (assoc-in db [:map :rich-layers :async-datas id :controls cql_property :values] values))
-      db values)
-      (assoc-in db [:map :rich-layers :async-datas id :filter-combinations] filter_combinations))))
+      (reduce
+       (fn [db {:keys [cql_property values]}]
+         (assoc-in db [:map :rich-layers :async-datas rich-layer-id :controls cql_property :values] values))
+       db values)
+      (assoc-in db [:map :rich-layers :async-datas rich-layer-id :filter-combinations] filter_combinations))))
 
-(defn rich-layer-alternate-views-selected [{:keys [db]} [_ {:keys [id] :as rich-layer} alternate-views-selected]]
-  (let [ctx (db->ctx db)
-        {{old-timeline-value :value
-          old-timeline-label :label}
-         :timeline-selected
-         old-slider-label :slider-label}
-        (enhance-rich-layer rich-layer ctx)
-
-        db (assoc-in db [:map :rich-layers :states id :alternate-views-selected] (get-in alternate-views-selected [:layer :id]))
-        ctx (db->ctx db)
-        {:keys [timeline layer]
-         new-slider-label :slider-label}
-        (enhance-rich-layer rich-layer ctx)
-
-        ; Find a value on the new alternate view's timeline that matches the old
-        ; selected value.
-        new-timeline-selected
-        (first-where
-         (fn [{:keys [value label]}]
-           (and
-            (= value old-timeline-value)
-            (= label old-timeline-label)
-            (= old-slider-label new-slider-label)))
-         timeline)]
-    {:db (assoc-in db [:map :rich-layers :states id :timeline-selected] (get-in new-timeline-selected [:layer :id]))
-     :dispatch-n
-     ; If there's no legend for the ID of the currently displayed legend (which will
-     ; either be the selected alternate view or the default layer if the alternate view
-     ; is null), then it must be retrieved for display.
-     [[:map.layer/get-legend layer]
-      [:maybe-autosave]]}))
-
-(defn rich-layer-timeline-selected [{:keys [db]} [_ {:keys [id layer] :as _rich-layer} timeline-selected]]
-  (let [timeline-selected (when (not= (:layer timeline-selected) layer) timeline-selected)]
-    {:db (assoc-in db [:map :rich-layers :states id :timeline-selected] (get-in timeline-selected [:layer :id]))
-     :dispatch-n
-     [[:map.layer/get-legend layer]
-      [:maybe-autosave]]}))
-
-(defn rich-layer-control-selected [{:keys [db]} [_ {:keys [id] :as _rich-layer} {:keys [cql-property] :as _control} value]]
-  {:db       (assoc-in db [:map :rich-layers :states id :controls cql-property :value] value)
-   :dispatch [:maybe-autosave]})
-
-(defn rich-layer-side-by-side-views-selected
-  "Change which layer is selected to be visible on the right side of a side-by-side view.
-   Automatically deselects side-by-side views for all other rich layers."
-  [{:keys [db]} [_ {:keys [id layer] :as _rich-layer} side-by-side-views-selected]]
-  (let [rich-layer-ids (map :id (get-in db [:map :rich-layers :rich-layers]))
-        db
-        (reduce
-         (fn [db rich-layer-id]
-           (update-in db [:map :rich-layers :states rich-layer-id] dissoc :side-by-side-views-selected-id))
-         db rich-layer-ids)
-        db
-        (if side-by-side-views-selected ; if the side-by-side view has been removed, clear the values for the divider position
-          db
-          (-> db
-              (assoc-in [:display :split-layer-range-value] nil)
-              (assoc-in [:display :split-layer-container-x] nil)))]
-    {:db       (assoc-in db [:map :rich-layers :states id :side-by-side-views-selected-id] (get-in side-by-side-views-selected [:layer :id]))
-     :dispatch-n
-     [[:map.layer/get-legend layer]
-      [:maybe-autosave]
-      [:map/popup-closed]]})) ; invalidate the popup
-
-(defn rich-layer-reset-filters [{:keys [db]} [_ {:keys [id controls layer] :as _rich-layer}]]
-  (merge
-   {:db
-    (-> db
-        (update-in [:map :rich-layers :states id] dissoc :alternate-views-selected)
-        (update-in [:map :rich-layers :states id] dissoc :timeline-selected)
-        (update-in [:map :rich-layers :states id] dissoc :side-by-side-views-selected-id)
-        (update-in
-         [:map :rich-layers :states id :controls]
-         (fn [controls-state]
-           (reduce
-            (fn [controls-state {:keys [cql-property]}]
-              (update controls-state cql-property dissoc :value))
-            controls-state controls))))
-    :dispatch-n
-    [[:map.layer/get-legend layer]
-     [:maybe-autosave]]}))
 
 (defn rich-layer-configure
   "Opens a layer to the configuration tab."

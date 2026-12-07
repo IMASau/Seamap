@@ -34,7 +34,7 @@ Plus a lookup table `[:map :rich-layers :layer-lookup]` mapping `{layer-id -> ri
 
 ## `enhance-rich-layer` — the key function
 
-`enhance-rich-layer` (`src/cljs/imas_seamap/map/utils.cljs`) is where the "enrichment" happens. It takes a raw rich-layer + a **ctx** map (a bundle of the lookups it needs — see `db->ctx`; a dev-build assertion rejects a raw `db`) and produces a fully resolved object by:
+`enhance-rich-layer` (`src/cljs/imas_seamap/map/rich_layers.cljs`) is where the "enrichment" happens. It takes a raw rich-layer + a **ctx** map (a bundle of the lookups it needs — see `db->ctx`; a dev-build assertion rejects a raw `db`) and produces a fully resolved object by:
 
 1. **Resolving layer IDs → layer objects**: Each `{:layer 42}` in alternate-views/timeline/side-by-side gets its `:layer` replaced with the full layer map (via `->alternate-view`, `->timeline`, `->side-by-side-view`)
 
@@ -46,7 +46,7 @@ Plus a lookup table `[:map :rich-layers :layer-lookup]` mapping `{layer-id -> ri
 
 5. **Building `cql-filter`**: Joins all control CQL filters with `AND`
 
-6. **Cross-rich-layer alternate views**: If the selected alternate-view points to a *different* rich-layer, its timeline and slider-label override the current one
+6. **Branch resolution** (`resolve-branch`): If the selected alternate-view's layer is itself the main layer of *another* rich-layer, that record is the active *branch*. Its timeline replaces the parent's (or the slider is hidden if it has none), and its controls and side-by-side views are used in preference to the parent's, each resolved independently. Steps 2–5 read the state and async data of the record supplying each feature, and the result carries `:sources {:timeline rl-id :controls rl-id :side-by-side rl-id}` so event handlers write selections back to the same record
 
 ## How the subscriptions use this
 
@@ -90,5 +90,5 @@ These were address in an August 2026 refactor; kept for historical context:
 
 Still true and worth knowing:
 
-4. **Cross-rich-layer references** (an alternate-view pointing to another rich-layer's timeline) add a non-obvious layer of indirection — now at least resolved in one place, during enhancement.
+4. **Cross-rich-layer references** (an alternate view that is another rich layer's main layer) are an indirection, but since December 2026 an explicit one: `resolve-branch` decides which record supplies each feature and `:sources` records it (see `rich-layers-configuration.md`, "Branches"). The rich-layer logic and its event handlers live in `imas-seamap.map.rich-layers`, which has no browser dependencies and is unit-tested in node (`test/cljs/imas_seamap/rich_layers_test.cljs`).
 5. **Layer objects as keys** — `[:layer-state …]`, `:active-layers` membership and the displayed-layers lookup still key by whole layer maps rather than ids; id-keying the db is the remaining prerequisite for the deferred "augmented layers" step (see the refactor plan).
