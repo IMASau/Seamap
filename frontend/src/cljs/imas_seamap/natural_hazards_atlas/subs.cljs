@@ -94,7 +94,7 @@
 
 (defn hazard-layers
   "List of currently available hazard layers, with metadata for display in the UI."
-  [{:keys [catalogue-layers]} _]
+  [catalogue-layers _]
   (filterv :hazardlayer catalogue-layers))
 
 (defn hazard-layers-color-scale-range
@@ -122,7 +122,7 @@
 (defn hazard-layers-active-hazard-layer
   "There should only be one hazard layer active at a time, per spec. This is handy
    for retrieving that single layer for showing its legend on the map."
-  [[{:keys [active-layers]} hazard-layers] _]
+  [[active-layers hazard-layers] _]
   (->> hazard-layers (filter (set active-layers)) first))
 
 (defn current-view-no-data?-signals
@@ -160,25 +160,25 @@
 (defn omnisearch-layers
   "Layers offered by the search-all-layers omnibar: hazard layers only, while the
    supporting layers are hidden from the catalogue."
-  [{:keys [sorted-layers]} _]
+  [sorted-layers _]
   (filterv :hazardlayer sorted-layers))
 
 (defn supporting-layers
   "List of currently available supporting layers, with metadata for display in the
    UI."
-  [{:keys [catalogue-layers]} _]
+  [catalogue-layers _]
   (filterv (comp not :hazardlayer) catalogue-layers))
 
 (defn filtered-hazard-layers
   "List of currently available hazard layers, filtered by the user's search in the
    layer catalogue."
-  [[{:keys [filtered-layers]} hazard-layers] _]
+  [[filtered-layers hazard-layers] _]
   (filterv (set filtered-layers) hazard-layers))
 
 (defn filtered-supporting-layers
   "List of currently available supporting layers, filtered by the user's search in
    the layer catalogue."
-  [[{:keys [filtered-layers]} supporting-layers] _]
+  [[filtered-layers supporting-layers] _]
   (filterv (set filtered-layers) supporting-layers))
 
 (defn time-available-times

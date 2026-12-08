@@ -8,6 +8,7 @@
    dataset for the current view. Registered after :feature/time-dimension and
    :feature/side-by-side-maps, whose time and active? handlers it overrides."
   (:require [imas-seamap.map.resolvers :as resolvers]
+            [imas-seamap.map.subs :as msubs]
             [imas-seamap.natural-hazards-atlas.events :as nhatevents]
             [imas-seamap.natural-hazards-atlas.subs :as nhasubs]
             [imas-seamap.natural-hazards-atlas.utils :as nhatutils]))
@@ -50,7 +51,7 @@
     :current-view/time-periods            nhasubs/current-view-time-periods
     :current-view/selected-time-period    nhasubs/current-view-selected-time-period
     :current-view/timeline-media-controls [nhasubs/current-view-timeline-media-controls-signals nhasubs/current-view-timeline-media-controls]
-    :map.layers/hazard-layers             [:<- [:map/layers] nhasubs/hazard-layers]
+    :map.layers/hazard-layers             [:<- [::msubs/catalogue-layers] nhasubs/hazard-layers]
     :map.layers.hazard-layers/color-scale-range [:<- [:map.layers/hazard-layers]
                                                  :<- [:current-view/selected-cmip-phase]
                                                  :<- [:current-view/selected-model]
@@ -63,13 +64,13 @@
                                                  :<- [:current-view/selected-seasonal-data :map-2]
                                                  :<- [:current-view/is-historic? :map-2]
                                                  nhasubs/hazard-layers-color-scale-range]
-    :map.layers/active-hazard-layer       [:<- [:map/layers] :<- [:map.layers/hazard-layers] nhasubs/hazard-layers-active-hazard-layer]
+    :map.layers/active-hazard-layer       [:<- [:dbsubs.map/active-layers] :<- [:map.layers/hazard-layers] nhasubs/hazard-layers-active-hazard-layer]
     :current-view/no-data?                [nhasubs/current-view-no-data?-signals nhasubs/current-view-no-data?]
     :map.layers.hazard-layers/units       [:<- [:map.layers/hazard-layers] nhasubs/hazard-layers-units]
-    :map.layers/supporting-layers         [:<- [:map/layers] nhasubs/supporting-layers]
-    :map.layers/omnisearch-layers         [:<- [:map/layers] nhasubs/omnisearch-layers]
-    :map.layers/filtered-hazard-layers    [:<- [:map/layers] :<- [:map.layers/hazard-layers] nhasubs/filtered-hazard-layers]
-    :map.layers/filtered-supporting-layers [:<- [:map/layers] :<- [:map.layers/supporting-layers] nhasubs/filtered-supporting-layers]
+    :map.layers/supporting-layers         [:<- [::msubs/catalogue-layers] nhasubs/supporting-layers]
+    :map.layers/omnisearch-layers         [:<- [::msubs/sorted-layers] nhasubs/omnisearch-layers]
+    :map.layers/filtered-hazard-layers    [:<- [::msubs/filtered-layers] :<- [:map.layers/hazard-layers] nhasubs/filtered-hazard-layers]
+    :map.layers/filtered-supporting-layers [:<- [::msubs/filtered-layers] :<- [:map.layers/supporting-layers] nhasubs/filtered-supporting-layers]
 
     ;; Overrides of base / time-dimension handlers (hazard layers resolve to their
     ;; current-view dataset through the displayed-layer resolver registered below,
