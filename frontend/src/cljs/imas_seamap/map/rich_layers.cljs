@@ -49,21 +49,37 @@
      :open-pill         (get-in db [:display :open-pill])
      :split-layer-container-x (get-in db [:display :split-layer-container-x])}))
 
+(defn- assert-ctx!
+  "Guard against passing the app db where a rich-layer ctx is expected (see
+   db->ctx). Passing the db otherwise fails silently: destructuring the ctx keys
+   yields nils, and every layer quietly resolves as \"not a rich layer\". This
+   mistake has caused several real bugs when pre-refactor branches were merged.
+   Dev builds only; compiled out of production."
+  [ctx]
+  (when ^boolean goog.DEBUG
+    (assert (not (contains? ctx :map))
+            "Expected a rich-layer ctx but got what looks like the app db; convert with db->ctx first")))
+
 (defn- resolve-layer
   "Resolve a layer id to a full layer map via the context."
-  [{:keys [layers-by-id]} layer-id]
+  [{:keys [layers-by-id] :as ctx} layer-id]
+  (assert-ctx! ctx)
   (get layers-by-id layer-id))
 
 (defn ->alternate-view [{layer-id :layer :as alternate-view} ctx]
+  (assert-ctx! ctx)
   (assoc alternate-view :layer (resolve-layer ctx layer-id)))
 
 (defn ->timeline [{layer-id :layer :as timeline} ctx]
+  (assert-ctx! ctx)
   (assoc timeline :layer (resolve-layer ctx layer-id)))
 
 (defn ->side-by-side-view [{layer-id :layer :as side-by-side-view} ctx]
+  (assert-ctx! ctx)
   (assoc side-by-side-view :layer (resolve-layer ctx layer-id)))
 
-(defn control->value [{:keys [cql-property controller-type default-value] :as _control} {:keys [id] :as _rich-layer} {:keys [rl-states rl-async-datas]}]
+(defn control->value [{:keys [cql-property controller-type default-value] :as _control} {:keys [id] :as _rich-layer} {:keys [rl-states rl-async-datas] :as ctx}]
+  (assert-ctx! ctx)
   (let [value  (get-in rl-states [id :controls cql-property :value])
         values (get-in rl-async-datas [id :controls cql-property :values])]
     (or
@@ -72,6 +88,7 @@
      (when (and (= controller-type "slider") (seq values)) (apply max values)))))
 
 (defn control-is-default-value? [{:keys [cql-property controller-type default-value] :as control} {:keys [id] :as rich-layer} {:keys [rl-async-datas] :as ctx}]
+  (assert-ctx! ctx)
   (let [value  (control->value control rich-layer ctx)
         values (get-in rl-async-datas [id :controls cql-property :values])]
     (boolean
@@ -97,6 +114,7 @@
     filter-combinations))
 
 (defn- ->control [{:keys [cql-property] :as control} {:keys [id controls] :as rich-layer} {:keys [rl-async-datas] :as ctx}]
+  (assert-ctx! ctx)
   (let [values (get-in rl-async-datas [id :controls cql-property :values])
         value  (control->value control rich-layer ctx)
         other-controls
@@ -120,17 +138,6 @@
      :is-default-value? (control-is-default-value? control rich-layer ctx)
      :cql-filter (control->cql-filter control value))))
 
-(defn- assert-ctx!
-  "Guard against passing the app db where a rich-layer ctx is expected (see
-   db->ctx). Passing the db otherwise fails silently: destructuring the ctx keys
-   yields nils, and every layer quietly resolves as \"not a rich layer\". This
-   mistake has caused several real bugs when pre-refactor branches were merged.
-   Dev builds only; compiled out of production."
-  [ctx]
-  (when ^boolean goog.DEBUG
-    (assert (not (contains? ctx :map))
-            "Expected a rich-layer ctx but got what looks like the app db; convert with db->ctx first")))
-
 (defn resolve-branch
   "Which rich-layer record supplies each feature, given the selected alternate
    view.
@@ -146,7 +153,8 @@
    Returns {:timeline rl-id-or-nil, :controls rl-id, :side-by-side rl-id}: the
    id of the record to read each feature's configuration, user state and async
    data from (nil hides the feature)."
-  [{:keys [id] :as _rich-layer} alternate-views-selected-id {:keys [rl-lookup rich-layers-by-id] :as _ctx}]
+  [{:keys [id] :as _rich-layer} alternate-views-selected-id {:keys [rl-lookup rich-layers-by-id] :as ctx}]
+  (assert-ctx! ctx)
   (let [branch (when alternate-views-selected-id
                  (let [{branch-id :id :as branch} (get rich-layers-by-id (get rl-lookup alternate-views-selected-id))]
                    ;; Only a record whose *main* layer is the alternate view counts:
@@ -237,6 +245,7 @@
    e.g. {\"cql-property1\" 100 \"cql-property2\" 200}; nil if there are none.
    Accepts a raw or enhanced rich layer."
   [rich-layer ctx]
+  (assert-ctx! ctx)
   (not-empty (into {} (map (juxt :cql-property :value)) (:controls (enhance-rich-layer rich-layer ctx)))))
 
 
@@ -257,6 +266,7 @@
    default if no alternate view or timeline selected). If layer is not a
    rich-layer, then the layer is just returned."
   [layer ctx]
+  (assert-ctx! ctx)
   (let [rich-layer (enhance-rich-layer (layer->rich-layer layer ctx) ctx)]
     (or (:displayed-layer rich-layer) layer)))
 
@@ -266,6 +276,7 @@
    view selected layer.
    Nil if no side-by-side view is selected, or if the layer is not a rich-layer."
   [layer ctx]
+  (assert-ctx! ctx)
   (let [rich-layer (enhance-rich-layer (layer->rich-layer layer ctx) ctx)]
     (get-in rich-layer [:side-by-side-views-selected :layer])))
 
@@ -273,6 +284,7 @@
   "If a layer is a rich-layer with a currently visible split layer, then return
    that split layer."
   [layer ctx]
+  (assert-ctx! ctx)
   (let [{:keys [side-by-side-views-selected]} (enhance-rich-layer (layer->rich-layer layer ctx) ctx)]
     (when side-by-side-views-selected (:layer side-by-side-views-selected))))
 
@@ -293,6 +305,7 @@
    logic for rich layers out from the \"feature-info-dispatcher\" event, leaving
    that a bit neater."
   [rich-layer {:keys [x] :as _point} {:keys [split-layer-container-x] :as ctx}]
+  (assert-ctx! ctx)
   (let [enhanced-rich-layer (enhance-rich-layer rich-layer ctx)
         side-by-side-views-selected-layer (get-in enhanced-rich-layer [:side-by-side-views-selected :layer])]
     (if (and side-by-side-views-selected-layer (> x split-layer-container-x)) ; if we have a split view and we click on the right side of the split view...
