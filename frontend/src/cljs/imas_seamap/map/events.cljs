@@ -955,12 +955,10 @@
   "Change which layer is selected to be visible on the right side of a side-by-side view.
    Automatically deselects side-by-side views for all other rich layers."
   [{:keys [db]} [_ {:keys [id layer] :as _rich-layer} side-by-side-views-selected]]
-  (let [rich-layer-ids (map :id (get-in db [:map :rich-layers :rich-layers]))
-        db
-        (reduce
-         (fn [db rich-layer-id]
-           (update-in db [:map :rich-layers :states rich-layer-id] dissoc :side-by-side-views-selected-id))
-         db rich-layer-ids)
+  (let [db ; only touch existing states: update-in would create nil ones
+        (update-in db [:map :rich-layers :states]
+                   (fn [states]
+                     (into {} (map (fn [[id state]] [id (dissoc state :side-by-side-views-selected-id)])) states)))
         db
         (if side-by-side-views-selected ; if the side-by-side view has been removed, clear the values for the divider position
           db
@@ -982,11 +980,8 @@
         (update-in [:map :rich-layers :states id] dissoc :side-by-side-views-selected-id)
         (update-in
          [:map :rich-layers :states id :controls]
-         (fn [controls-state]
-           (reduce
-            (fn [controls-state {:keys [cql-property]}]
-              (update controls-state cql-property dissoc :value))
-            controls-state controls))))
+         (fn [controls-state] ; remove the entries rather than leaving {prop nil}
+           (apply dissoc (or controls-state {}) (map :cql-property controls)))))
     :dispatch-n
     [[:map.layer/get-legend layer]
      [:maybe-autosave]]}))
