@@ -29,6 +29,8 @@
 ;;;   :active-layers      [layer ...]                — from [:map :active-layers]
 ;;;   :open-pill          string-or-nil              — from [:display :open-pill]
 ;;;   :split-layer-container-x  number               — from [:display :split-layer-container-x]
+;;;   :rich-layers-by-layer-id  {layer-id enhanced-rl} — optional; subscriptions supply it from
+;;;                                                      ::enhanced-rich-layers so helpers needn't enhance
 
 (defn db->ctx
   "Builds a rich-layer context map from the full app-state db.
@@ -261,14 +263,23 @@
   (boolean (get rl-lookup id)))
 
 ; FIXME: This function should be removed at some point. It's very data-munging.
+(defn layer->enhanced-rich-layer
+  "The enhanced rich layer for a layer (nil for a plain layer). Uses the
+   pre-enhanced :rich-layers-by-layer-id when the ctx carries one (subscriptions
+   build their ctx from ::enhanced-rich-layers), otherwise enhances on demand
+   (event handlers, via db->ctx)."
+  [layer {:keys [rich-layers-by-layer-id] :as ctx}]
+  (assert-ctx! ctx)
+  (if rich-layers-by-layer-id
+    (get rich-layers-by-layer-id (:id layer))
+    (enhance-rich-layer (layer->rich-layer layer ctx) ctx)))
+
 (defn rich-layer->displayed-layer
   "If a layer is a rich-layer, then return the currently displayed layer (including
    default if no alternate view or timeline selected). If layer is not a
    rich-layer, then the layer is just returned."
   [layer ctx]
-  (assert-ctx! ctx)
-  (let [rich-layer (enhance-rich-layer (layer->rich-layer layer ctx) ctx)]
-    (or (:displayed-layer rich-layer) layer)))
+  (or (:displayed-layer (layer->enhanced-rich-layer layer ctx)) layer))
 
 ; FIXME: Ditto
 (defn rich-layer->side-by-side-views-selected-layer
@@ -276,17 +287,13 @@
    view selected layer.
    Nil if no side-by-side view is selected, or if the layer is not a rich-layer."
   [layer ctx]
-  (assert-ctx! ctx)
-  (let [rich-layer (enhance-rich-layer (layer->rich-layer layer ctx) ctx)]
-    (get-in rich-layer [:side-by-side-views-selected :layer])))
+  (get-in (layer->enhanced-rich-layer layer ctx) [:side-by-side-views-selected :layer]))
 
 (defn rich-layer->side-by-side-views-selected
   "If a layer is a rich-layer with a currently visible split layer, then return
    that split layer."
   [layer ctx]
-  (assert-ctx! ctx)
-  (let [{:keys [side-by-side-views-selected]} (enhance-rich-layer (layer->rich-layer layer ctx) ctx)]
-    (when side-by-side-views-selected (:layer side-by-side-views-selected))))
+  (:layer (:side-by-side-views-selected (layer->enhanced-rich-layer layer ctx))))
 
 (defn rich-layer-children->parents
   [layers rich-layer-children]

@@ -5,9 +5,9 @@
   (:require [cemerick.url :as url]
             [imas-seamap.map.resolvers :as resolvers]
             [imas-seamap.map.rich-layers :refer [db->ctx enhance-rich-layer layer->rich-layer layer->rich-layer?
+                                                 layer->enhanced-rich-layer
                                                  rich-layer->displayed-layer rich-layer->layer-under-point
-                                                 rich-layer->controls-value-map rich-layer-fn
-                                                 layer-displayed-layers-lookup]]
+                                                 rich-layer-fn layer-displayed-layers-lookup]]
             [clojure.string :as string]
             [clojure.set :as set]
             [goog.dom.xml :as gxml]
@@ -591,9 +591,10 @@
         (let [dp-layer-ids (set (map :layer (:layers dynamic-pill)))
               active-ids   (set/intersection dp-layer-ids (set (map :id active-layers)))]
           (keep layers-by-id active-ids))
-        displayed-layers
-        (map #(rich-layer->displayed-layer % ctx) active-layers)
-        displayed-rich-layer-filters (mapv #(rich-layer->controls-value-map (layer->rich-layer % ctx) ctx) active-layers) ; effective (branch-resolved) control values, aligned with displayed-layers
+        enhanced-rich-layers (map #(layer->enhanced-rich-layer % ctx) active-layers) ; nil for plain layers
+        displayed-layers     (map (fn [layer rich-layer] (or (:displayed-layer rich-layer) layer)) active-layers enhanced-rich-layers)
+        displayed-rich-layer-filters ; effective (branch-resolved) control values, aligned with displayed-layers
+        (mapv #(not-empty (into {} (map (juxt :cql-property :value)) (:controls %))) enhanced-rich-layers)
         active-layers-metadata (map (fn [layer] (:metadata (first-where #(= (:layer %) (:id layer)) (:layers dynamic-pill)))) active-layers)]
     (->
      dynamic-pill

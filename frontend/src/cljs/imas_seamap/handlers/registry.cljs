@@ -165,7 +165,14 @@
     :ui/mouse-pos                         subs/mouse-pos
     :ui/settings-overlay                  subs/settings-overlay
     :ui/split-layer-range-value           subs/split-layer-range-value
-    :dynamic-pills                        subs/dynamic-pills
+    :dynamic-pills                        [:<- [:dbsubs/dynamic-pills]
+                                           :<- [:dbsubs/dynamic-pill-states]
+                                           :<- [:dbsubs/dynamic-pill-async-datas]
+                                           :<- [:dbsubs/display-open-pill]
+                                           :<- [:dbsubs.map/active-layers]
+                                           :<- [::msubs/layers-by-id]
+                                           :<- [::msubs/rich-layers-by-layer-id]
+                                           subs/dynamic-pills]
     :site-configuration/outage-message    subs/site-configuration-outage-message
     :site-configuration/data-providers    subs/site-configuration-data-providers
     :app/loading?                         subs/app-loading?

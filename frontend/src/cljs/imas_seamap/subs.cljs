@@ -4,7 +4,6 @@
 (ns imas-seamap.subs
     (:require [clojure.set :refer [rename-keys] :as set]
               [imas-seamap.map.utils :refer [->dynamic-pill] :as map-utils]
-              [imas-seamap.map.rich-layers :refer [db->ctx]]
               [imas-seamap.utils :refer [first-where]]
               [imas-seamap.map.views :refer [point->latlng point-distance]]
               #_[debux.cs.core :refer [dbg] :include-macros true]
@@ -173,18 +172,31 @@
 (defn open-pill [db _]
   (get-in db [:display :open-pill]))
 
-(defn dynamic-pills [{{:keys [dynamic-pills]} :dynamic-pills :as db} _]
-  (let [ctx (db->ctx db)
+(defn dynamic-pills
+  "The dynamic pills with their state, async data and active/displayed layers
+   applied (see map-utils/->dynamic-pill), as {:filtered [pills with an active
+   layer] :mapped {id pill}}.
+   Signals: [:dbsubs/dynamic-pills :dbsubs/dynamic-pill-states
+   :dbsubs/dynamic-pill-async-datas :dbsubs/display-open-pill
+   :dbsubs.map/active-layers ::msubs/layers-by-id ::msubs/rich-layers-by-layer-id].
+   The rich-layer lookup arrives pre-enhanced, so this recomputes only when one
+   of those inputs changes and never enhances anything itself."
+  [[dynamic-pills dp-states dp-async-datas open-pill active-layers layers-by-id rich-layers-by-layer-id] _]
+  (let [ctx           {:dynamic-pills           dynamic-pills
+                       :dp-states               dp-states
+                       :dp-async-datas          dp-async-datas
+                       :open-pill               open-pill
+                       :active-layers           active-layers
+                       :layers-by-id            layers-by-id
+                       :rich-layers-by-layer-id rich-layers-by-layer-id}
         dynamic-pills (mapv #(->dynamic-pill % ctx) dynamic-pills)]
-    {:filtered
-     (filterv
-      #(seq (:active-layers %))
-      dynamic-pills)
-     :mapped
-     (reduce
-      (fn [mapped {:keys [id] :as dynamic-pill}]
-        (assoc mapped id dynamic-pill))
-      {} dynamic-pills)}))
+    {:filtered (filterv
+                #(seq (:active-layers %))
+                dynamic-pills)
+     :mapped   (reduce
+                (fn [mapped {:keys [id] :as dynamic-pill}]
+                (assoc mapped id dynamic-pill))
+                {} dynamic-pills)}))
 
 (defn display-outage-message-open?
   "Should the outage message be displayed?

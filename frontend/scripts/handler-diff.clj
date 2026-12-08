@@ -139,6 +139,8 @@
       (when (and (= kind :subs) (#{:map.layers/hazard-layers :map.layers/active-hazard-layer :map.layers/supporting-layers
                                     :map.layers/omnisearch-layers :map.layers/filtered-hazard-layers :map.layers/filtered-supporting-layers} k))
         "2026-12-08: signals changed from the :map/layers facade to the narrow subs it assembled; the facade is gone")
+      (when (= [kind k] [:subs :dynamic-pills])
+        "2026-12-08: raw-db sub (ran db->ctx and enhanced rich layers on every app-db change) became a signal-graph sub over the pre-enhanced rich layers")
       (when (= [kind k] [:subs :map.layer/displayed-layers-lookup])
         "2026-12-02: one signals-fn form that consults the displayed-layer resolvers (NHAT's override became a registered resolver)")
       (when (and (= kind :events) (= "map.rich-layer" (namespace k))
