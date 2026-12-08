@@ -62,6 +62,24 @@ Not yet done (the substance of this plan):
 > whole-map equality tests throughout. Remaining tidy-up: migrate view sites off
 > the `:map/layers` facade to the narrow subs they use, then delete the facade;
 > id-key the db layer-state; then revisit augmented layers.
+>
+> **December 2026:** the "branch resolution" enhancement (an alternate view's
+> own record supplies its timeline, controls and side-by-side views; see
+> `rich-layers-configuration.md`, "Branches") replaced the one-off timeline
+> override in `enhance-rich-layer` with `resolve-branch` and a `:sources` map
+> on the enhanced rich layer. `enhance-rich-layer` now also accepts an
+> already-enhanced rich layer (it restarts from the raw record), closing the
+> trap of handlers re-enhancing what views handed them.
+>
+> With the enhanced rich layer now an explicit description of what is on
+> screen and where each part came from, **augmented layers is dropped** from
+> the plan: the lookup by id is cheap and the structure is already clear.
+> Still outstanding, in order: (1) retire the `:map/layers` facade (13
+> subscriber sites, six of them NHAT registry subs); (2) make `:dynamic-pills`
+> a signal-graph sub over `::enhanced-rich-layers` — it is the last raw-db sub
+> running `db->ctx` on every app-db change; (3) id-key `:layer-state` and the
+> displayed-layers lookup, and change the resolver contract to match while
+> there is still only one resolver.
 
 ## Key observations driving the ordering
 

@@ -283,7 +283,7 @@
 
 (defn- timeline-select
   [{:keys [layer]
-    {{:keys [timeline timeline-selected timeline-disabled? slider-label displayed-layer] :as rich-layer} :rich-layer} :layer-state}]
+    {{:keys [timeline timeline-selected slider-label displayed-layer] :as rich-layer} :rich-layer} :layer-state}]
   (let [timeline   (sort-by :value timeline)
         values     (map :value timeline)
         gaps      (:gaps
@@ -307,9 +307,8 @@
        :max      (apply max values)
        :step     0.01
        ;; Fall back to a defined value: the displayed layer may not be on the
-       ;; timeline at all (eg an alternate view without its own timeline, where
-       ;; the slider renders disabled), and a controlled input must never
-       ;; receive nil:
+       ;; timeline (eg an alternate view whose own timeline omits it), and a
+       ;; controlled input must never receive nil:
        :value    (or
                   (:value (or timeline-selected (first-where #(= (get-in % [:layer :id]) (:id (or displayed-layer layer))) timeline)))
                   (apply min values))
@@ -317,8 +316,7 @@
        :on-input (fn [e]
                    (let [value (-> e .-target .-value)
                          nearest-value (round-to-nearest value values)]
-                     (re-frame/dispatch [:map.rich-layer/timeline-selected rich-layer (first-where #(= (:value %) nearest-value) timeline)])))
-       :disabled timeline-disabled?}]
+                     (re-frame/dispatch [:map.rich-layer/timeline-selected rich-layer (first-where #(= (:value %) nearest-value) timeline)])))}]
      [:div.time-range
       (map-indexed
        (fn [i v]

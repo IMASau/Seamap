@@ -283,8 +283,8 @@
       (resolvers/apply-resolvers features map-id resolver-inputs)))
 
 (defn rich-layers-side-by-side-views
-  "Enhanced rich layers that are currently active and have side-by-side views
-   configured.
+  "Enhanced rich layers that are currently active and whose active branch has
+   side-by-side views (see map-utils/resolve-branch).
    Signals: [::enhanced-rich-layers, :dbsubs.map/rich-layers,
    :dbsubs.map/active-layers]. (rich-layers is only used to keep a stable,
    configuration-order output.)"

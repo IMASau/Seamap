@@ -54,13 +54,38 @@ catalogue entry stays the same.
 | `layer` | yes | FK to the variant's catalogue `Layer` |
 | `sort_key` | optional | `CharField(10)`; ordering is **lexicographic**, nulls last — zero-pad numeric keys |
 
-**Cross-rich-layer alternates:** if an alternate view's layer is itself the main
-layer of *another* rich layer, that other rich layer's timeline and
-`slider_label` take over while the alternate is selected. This is how an
-alternate view can carry its own timeline. When switching alternates, the
-frontend tries to keep the "same" timeline position by matching the old
-selection's `(value, label)` against the new timeline (only when the slider
-label is unchanged).
+**Branches:** if an alternate view's layer is itself the main layer of
+*another* rich layer, that record becomes the active **branch** while the
+alternate view is selected, and supplies its own features:
+
+| Feature | On the parent branch | On an alternate-view branch |
+|---|---|---|
+| Alternate views | the parent's | the parent's (nested alternates aren't supported) |
+| Timeline, `slider_label` | the parent's | the branch's own, or **hidden** if it has none (never inherited) |
+| CQL controls | the parent's | the branch's own if it has any, otherwise the parent's |
+| Side-by-side views | the parent's | the branch's own if it has any, otherwise the parent's |
+
+Controls and side-by-side views are resolved independently, and never
+combined: a branch's controls *replace* the parent's. A plain alternate view
+(one with no rich-layer record) inherits the parent's controls and side-by-side
+views and hides the timeline. Timeline members always use their branch's
+controls and side-by-side views; they need no configuration of their own.
+
+This is how an alternate view carries its own timeline, filters or
+comparisons: create a `RichLayer` for the alternate view's layer and configure
+the features there (its `tab_label`, `icon` and `tooltip` are required by the
+admin but never shown, since the layer is hidden from the catalogue). The
+distinct values for a control are harvested from the layer whose record
+defines it; when a configuration is inherited, its attributes are assumed to
+be valid on the descendants (the administrator's responsibility).
+
+When switching alternate views the slider keeps its position if the new
+branch's timeline has a member with the same **label**, otherwise it resets to
+its rest position. Control values stay with the record defining them, so they
+persist across timeline members and alternates sharing a configuration and
+reappear on returning to a branch; a side-by-side comparison stays open while
+the record supplying it is still the one in effect, and closes when navigation
+changes that record.
 
 ### `RichLayerTimeline` (0..n per rich layer)
 
@@ -147,16 +172,19 @@ Runtime state lives separately, keyed by rich-layer id:
 
 | Location | Contents |
 |---|---|
-| `[:map :rich-layers :states <rl-id>]` | User selections: `:tab`, `:alternate-views-selected` (a layer id), `:timeline-selected` (a layer id), `:side-by-side-views-selected-id`, `{:controls {<cql-property> {:value …}}}` |
+| `[:map :rich-layers :states <rl-id>]` | User selections. Navigation lives with the parent: `:tab`, `:alternate-views-selected` (a layer id), `:timeline-selected` (a layer id). `:side-by-side-views-selected-id` and `{:controls {<cql-property> {:value …}}}` live with the record *defining* those features (the parent, or the selected alternate view's own record: see "Branches") |
 | `[:map :rich-layers :async-datas <rl-id>]` | Harvested `{:controls {<cql-property> {:values […]}}}` and `:filter-combinations` |
 
-Config, state, and async data are combined by `enhance-rich-layer` — computed
-once per state change in the `::enhanced-rich-layers` subscription
-(`map/subs.cljs`) and looked up as data everywhere else. The key derived value
-is `:displayed-layer`: **timeline selection → alternate-view selection → main
-layer**, which is what map rendering, legends (including pinned legends),
-feature-info clicks, and CQL requests all target. Event handlers use the same
-helpers via the `db->ctx` bridge (`map/utils.cljs`).
+Config, state, and async data are combined by `enhance-rich-layer`
+(`map/utils.cljs`) — computed once per state change in the
+`::enhanced-rich-layers` subscription (`map/subs.cljs`) and looked up as data
+everywhere else. The key derived values are `:displayed-layer`: **timeline
+selection → alternate-view selection → main layer**, which is what map
+rendering, legends (including pinned legends), feature-info clicks, and CQL
+requests all target; and `:sources`, which records the rich-layer id supplying
+each of `:timeline`, `:controls` and `:side-by-side` for the current branch, so
+that event handlers write selections back to the same record. Event handlers
+use the same helpers via the `db->ctx` bridge.
 
 ## Worked example
 
@@ -191,9 +219,11 @@ the one queried, legended, and CQL-filtered.
   for your data.
 - Dropdown options with a null value are presented as the string `"None"` and
   translated back to null when filtering.
-- The alternate-switch timeline carry-over matches on `(value, label)` with an
-  unchanged slider label — keep values and labels consistent across related
-  rich layers if you want the position preserved.
+- The alternate-switch timeline carry-over matches on **label** — keep labels
+  consistent across related rich layers if you want the position preserved.
+- An alternate view's own rich-layer record *replaces* the parent's controls
+  (or side-by-side views) rather than adding to them. To add one filter to an
+  alternate view, repeat the parent's controls on its record too.
 - `cqlfiltervalues` failures are silent (empty controls) and cached for 15
   minutes — if a control shows no options, check the layer's WFS by hand before
   assuming a config error, and expect a delay after fixing server-side issues.

@@ -599,13 +599,7 @@
     (or
      value
      default-value
-     (when (= controller-type "slider") (apply max values)))))
-
-(defn control->value-map
-  "Returns a map of the control's cql-property to its value."
-  [{:keys [cql-property] :as control} rich-layer ctx]
-  (let [value (control->value control rich-layer ctx)]
-    {cql-property value}))
+     (when (and (= controller-type "slider") (seq values)) (apply max values)))))
 
 (defn control-is-default-value? [{:keys [cql-property controller-type default-value] :as control} {:keys [id] :as rich-layer} {:keys [rl-async-datas] :as ctx}]
   (let [value  (control->value control rich-layer ctx)
@@ -613,7 +607,7 @@
     (boolean
      (or
       (= value default-value)
-      (and (not default-value) (= controller-type "slider") (= value (apply max values)))))))
+      (and (not default-value) (= controller-type "slider") (seq values) (= value (apply max values)))))))
 
 (defn remove-incompatible-combinations
   "Removes filter combinations that are incompatible with the current
@@ -656,17 +650,6 @@
      :is-default-value? (control-is-default-value? control rich-layer ctx)
      :cql-filter (control->cql-filter control value))))
 
-(defn rich-layer->controls-value-map
-  "Returns a map of the rich layer's controls' CQL propeties to their values.
-
-   * `rich-layer: :map.rich-layers/rich-layer`: Rich layer to get the controls from
-   * `ctx`: Rich-layer context map
-
-   Example: `rich-layer` -> `{\"cql-property1\" 100 \"cql-property2\" 200}`"
-  [rich-layer ctx]
-  (s/assert :map.rich-layers/rich-layer rich-layer)
-  (apply merge (map #(control->value-map % rich-layer ctx) (:controls rich-layer))))
-
 (defn- assert-ctx!
   "Guard against passing the app db where a rich-layer ctx is expected (see
    db->ctx). Passing the db otherwise fails silently: destructuring the ctx keys
@@ -678,70 +661,114 @@
     (assert (not (contains? ctx :map))
             "Expected a rich-layer ctx but got what looks like the app db; convert with db->ctx first")))
 
+(defn resolve-branch
+  "Which rich-layer record supplies each feature, given the selected alternate
+   view.
+
+   A rich layer's alternate view may itself be the main layer of another
+   rich-layer record; while that alternate view is selected, that record is the
+   active *branch*. Features resolve per branch: the branch's own configuration
+   is used where it has one, otherwise the parent's. The timeline is the
+   exception and is never inherited: an alternate view without its own timeline
+   hides the slider. (Alternate views always belong to the parent; nested
+   alternates aren't supported.)
+
+   Returns {:timeline rl-id-or-nil, :controls rl-id, :side-by-side rl-id}: the
+   id of the record to read each feature's configuration, user state and async
+   data from (nil hides the feature)."
+  [{:keys [id] :as _rich-layer} alternate-views-selected-id {:keys [rl-lookup rich-layers-by-id] :as _ctx}]
+  (let [branch (when alternate-views-selected-id
+                 (let [{branch-id :id :as branch} (get rich-layers-by-id (get rl-lookup alternate-views-selected-id))]
+                   ;; Only a record whose *main* layer is the alternate view counts:
+                   ;; the lookup also maps a plain child layer to whichever rich
+                   ;; layer referenced it first, which may be another parent.
+                   (when (and branch (not= branch-id id) (= (:layer-id branch) alternate-views-selected-id))
+                     branch)))
+        own?   (fn [feature] (boolean (seq (get branch feature))))
+        source (fn [feature] (if (own? feature) (:id branch) id))]
+    {:timeline     (cond
+                     (nil? alternate-views-selected-id) id
+                     (own? :timeline)                   (:id branch))
+     :controls     (source :controls)
+     :side-by-side (source :side-by-side-views)}))
+
 (defn enhance-rich-layer
-  "Takes a rich-layer and enhances the info with other layer data."
-  [{:keys [id layer-id slider-label alternate-views timeline side-by-side-views controls]
-    :as rich-layer} {:keys [rl-states rl-async-datas rl-lookup rich-layers-by-id] :as ctx}]
+  "Takes a rich-layer and enhances the info with other layer data: resolves the
+   layer ids in its configuration to layer maps, applies the user's selections,
+   and derives the displayed layer and CQL filter.
+
+   Features are resolved per branch (see resolve-branch): when the selected
+   alternate view has its own rich-layer record, its timeline replaces the
+   parent's (or the slider is hidden if it has none), and its CQL controls and
+   side-by-side views are used in preference to the parent's. State and async
+   data for a feature are read from the record supplying it, and `:sources`
+   records which that was, so event handlers write back to the same place.
+
+   Accepts a raw record or an already-enhanced rich layer (views hand the latter
+   to events); enhancement always restarts from the raw record."
+  [rich-layer {:keys [rl-states rl-async-datas rich-layers-by-id] :as ctx}]
   (assert-ctx! ctx)
-  (let [{:keys [tab side-by-side-views-selected-id]
-         alternate-views-selected-id :alternate-views-selected
-         timeline-selected-id        :timeline-selected
-         :as state}
-        (get rl-states id)
-        async-data                (get rl-async-datas id)
-        layer                     (resolve-layer ctx layer-id)
+  (when-let [{:keys [id layer-id alternate-views] :as rich-layer} (get rich-layers-by-id (:id rich-layer) rich-layer)]
+    (let [{:keys [tab]
+           alternate-views-selected-id :alternate-views-selected
+           timeline-selected-id        :timeline-selected
+           :as state}               (get rl-states id)
+          layer                     (resolve-layer ctx layer-id)
 
-        alternate-views              (mapv #(->alternate-view % ctx) alternate-views)
-        alternate-views-selected     (first-where #(= (get-in % [:layer :id]) alternate-views-selected-id) alternate-views)
-        alternate-view-rich-layer-id (get rl-lookup alternate-views-selected-id)
-        alternate-view-rich-layer-id (when-not (= alternate-view-rich-layer-id id) alternate-view-rich-layer-id)
-        alternate-view-rich-layer    (get rich-layers-by-id alternate-view-rich-layer-id)
+          alternate-views             (mapv #(->alternate-view % ctx) alternate-views)
+          alternate-views-selected    (when alternate-views-selected-id
+                                        (first-where #(= (get-in % [:layer :id]) alternate-views-selected-id) alternate-views))
+          alternate-views-selected-id (get-in alternate-views-selected [:layer :id]) ; nil if the selection is stale
 
-        timeline                  (mapv #(->timeline % ctx) (or (:timeline alternate-view-rich-layer) timeline))
-        timeline-selected         (first-where #(= (get-in % [:layer :id]) timeline-selected-id) timeline)
-        slider-label              (or (:slider-label alternate-view-rich-layer) slider-label)
-        displayed-layer           (:layer (or timeline-selected alternate-views-selected))
+          sources     (resolve-branch rich-layer alternate-views-selected-id ctx)
+          timeline-rl (get rich-layers-by-id (:timeline sources))
+          controls-rl (get rich-layers-by-id (:controls sources))
+          sxs-rl      (get rich-layers-by-id (:side-by-side sources))
 
-        controls                  (mapv #(->control % rich-layer ctx) controls)
+          timeline          (mapv #(->timeline % ctx) (:timeline timeline-rl))
+          timeline-selected (when timeline-selected-id
+                              (first-where #(= (get-in % [:layer :id]) timeline-selected-id) timeline))
+          displayed-layer   (:layer (or timeline-selected alternate-views-selected))
 
-        side-by-side-views          (mapv #(->side-by-side-view % ctx) side-by-side-views)
-        ;; Note that the left layer of a side-by-side view isn't "selected" in the
-        ;; traditional sense, as it's not determined at all by the side-by-side controls.
-        ;; But we do want to check if the layer is in our side-by-side views layer list to
-        ;; see if we can get a shorter "display name" to use for the labels on the split
-        ;; view slider (ISA-696).
-        side-by-side-views-left-selected    (first-where #(= (get-in % [:layer :id]) (or (:id displayed-layer) layer-id)) side-by-side-views)
-        side-by-side-views-right-selected   (first-where #(= (get-in % [:layer :id]) side-by-side-views-selected-id) side-by-side-views)
-        side-by-side-views-left-label-text  (or (:display_name side-by-side-views-left-selected) (:name layer))
-        side-by-side-views-right-label-text (:display_name side-by-side-views-right-selected)
+          controls   (mapv #(->control % controls-rl ctx) (:controls controls-rl))
+          cql-filter (->> controls (keep :cql-filter) (interpose " AND ") (apply str))
 
-        cql-filter                (->>
-                                   controls
-                                   (map :cql-filter)
-                                   (filter identity)
-                                   (interpose " AND ")
-                                   (apply str))]
-    (when rich-layer
-      (->
-       rich-layer
-       (merge state)
-       (merge async-data)
-       (assoc
-        :layer                    layer
-        :tab                      (or tab "legend")
-        :controls                 controls
-        :alternate-views          alternate-views
-        :alternate-views-selected alternate-views-selected
-        :timeline                 timeline
-        :timeline-selected        timeline-selected
-        :timeline-disabled?       (boolean (and alternate-views-selected (not (:timeline alternate-view-rich-layer))))
-        :slider-label             slider-label
-        :displayed-layer          displayed-layer
-        :side-by-side-views          side-by-side-views
-        :side-by-side-views-selected side-by-side-views-right-selected
-        :side-by-side-views-left-label-text  side-by-side-views-left-label-text
-        :side-by-side-views-right-label-text side-by-side-views-right-label-text
-        :cql-filter                 cql-filter)))))
+          side-by-side-views             (mapv #(->side-by-side-view % ctx) (:side-by-side-views sxs-rl))
+          side-by-side-views-selected-id (get-in rl-states [(:id sxs-rl) :side-by-side-views-selected-id])
+          ;; The left layer of a side-by-side view isn't "selected" as such (it is
+          ;; whatever is displayed), but if it is in the side-by-side list we can
+          ;; use its shorter display name on the divider labels (ISA-696).
+          side-by-side-views-left-selected  (first-where #(= (get-in % [:layer :id]) (or (:id displayed-layer) layer-id)) side-by-side-views)
+          side-by-side-views-right-selected (when side-by-side-views-selected-id
+                                              (first-where #(= (get-in % [:layer :id]) side-by-side-views-selected-id) side-by-side-views))]
+      (-> rich-layer
+          (merge state)
+          (merge (get rl-async-datas (:id controls-rl)))
+          (assoc
+           :layer                               layer
+           :tab                                 (or tab "legend")
+           :sources                             sources
+           :alternate-views                     alternate-views
+           :alternate-views-selected            alternate-views-selected
+           :timeline                            timeline
+           :timeline-selected                   timeline-selected
+           :slider-label                        (:slider-label timeline-rl)
+           :displayed-layer                     displayed-layer
+           :controls                            controls
+           :cql-filter                          cql-filter
+           :side-by-side-views                  side-by-side-views
+           :side-by-side-views-selected-id      side-by-side-views-selected-id
+           :side-by-side-views-selected         side-by-side-views-right-selected
+           :side-by-side-views-left-label-text  (or (:display_name side-by-side-views-left-selected) (:name layer))
+           :side-by-side-views-right-label-text (:display_name side-by-side-views-right-selected))))))
+
+(defn rich-layer->controls-value-map
+  "Map of the rich layer's effective controls' CQL properties to their values,
+   e.g. {\"cql-property1\" 100 \"cql-property2\" 200}; nil if there are none.
+   Accepts a raw or enhanced rich layer."
+  [rich-layer ctx]
+  (not-empty (into {} (map (juxt :cql-property :value)) (:controls (enhance-rich-layer rich-layer ctx)))))
+
 
 (defn layer->rich-layer [{:keys [id] :as _layer} {:keys [rich-layers-by-id rl-lookup] :as ctx}]
   (assert-ctx! ctx)
@@ -872,7 +899,7 @@
           (keep layers-by-id active-ids))
         displayed-layers
         (map #(rich-layer->displayed-layer % ctx) active-layers)
-        displayed-rich-layer-filters (mapv #(rich-layer->controls-value-map (layer->rich-layer % ctx) ctx) displayed-layers)
+        displayed-rich-layer-filters (mapv #(rich-layer->controls-value-map (layer->rich-layer % ctx) ctx) active-layers) ; effective (branch-resolved) control values, aligned with displayed-layers
         active-layers-metadata (map (fn [layer] (:metadata (first-where #(= (:layer %) (:id layer)) (:layers dynamic-pill)))) active-layers)]
     (->
      dynamic-pill
