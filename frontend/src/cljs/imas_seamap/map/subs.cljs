@@ -91,6 +91,12 @@
       :by-layer-id      by-layer-id
       :displayed->main  displayed->main})))
 
+(rf/reg-sub
+ ::rich-layers-by-layer-id
+ :<- [::enhanced-rich-layers]
+ (fn [{:keys [by-layer-id]} _query-v]
+   by-layer-id))
+
 ;;; Phase B of the rich-layers refactor (docs/rich-layers-refactor-plan.md): the
 ;;; volatile layer-state family as small, id-keyed data subs. Tile-load events
 ;;; update these without touching :map/layers, and their outputs are plain data
@@ -140,8 +146,8 @@
    (into {} (map (fn [[layer opacity]] [(:id layer) opacity])) opacities)))
 
 ;;; Phase C of the rich-layers refactor (docs/rich-layers-refactor-plan.md):
-;;; the catalogue/filter/sort pipeline as narrow subs. :map/layers below is a
-;;; facade assembling these; migrate consumers to the individual subs over time.
+;;; the catalogue/filter/sort pipeline as narrow subs, which views subscribe to
+;;; directly (the :map/layers facade that assembled them was removed Dec 2026).
 
 (rf/reg-sub
  ::visible-layers
@@ -213,39 +219,10 @@
                      [id cql-filter])))
            active-layers))))
 
-;;; Facade over the narrow subs above, retained while consumers migrate to them;
-;;; remove once nothing subscribes to it. The output is pure data (no closures),
-;;; so subscribers only re-render when the values they use actually change.
-;;; Loading/error/expanded/opacity state and CQL filters live in their own
-;;; id-keyed subs (::loading-layers, ::error-layers, ::expanded-layers,
-;;; ::layer-opacities, ::cql-filters).
-(rf/reg-sub
- :map/layers
- (fn [_query-v]
-   {:layers           (rf/subscribe [:dbsubs.map/layers])
-    :active-layers    (rf/subscribe [:dbsubs.map/active-layers])
-    :visible-layers   (rf/subscribe [::visible-layers])
-    :catalogue-layers (rf/subscribe [::catalogue-layers])
-    :filtered-layers  (rf/subscribe [::filtered-layers])
-    :sorted-layers    (rf/subscribe [::sorted-layers])
-    :enhanced         (rf/subscribe [::enhanced-rich-layers])})
- (fn [{:keys [layers active-layers visible-layers catalogue-layers filtered-layers sorted-layers enhanced]} _query-v]
-   {:layers           layers
-    :active-layers    active-layers
-    :visible-layers   visible-layers
-    :filtered-layers  filtered-layers
-    :sorted-layers    sorted-layers
-    :catalogue-layers catalogue-layers
-    :rich-layers-by-layer-id (:by-layer-id enhanced)}))
-
-;;; This is extracted out from the :map/layers subscription as a
-;;; stand-alone. It is a performance-related trade-off; it makes
-;;; semantic sense to be included in the main map-layers sub, but the
-;;; downside is the viewport-layers are by definition recalculated
-;;; when the viewport bounds change, which is basically any map
-;;; interaction. Extracting it out as a stand-alone means only the
-;;; sidebar needs to subscribe to it, and the map itself receives far
-;;; fewer subscription updates.
+;;; Kept separate from the catalogue pipeline on purpose: the viewport layers
+;;; are by definition recalculated when the viewport bounds change, which is
+;;; basically any map interaction, so only the sidebar subscribes to this and
+;;; the map itself receives far fewer subscription updates.
 (rf/reg-sub
  :map/layers.viewport
  :<- [:dbsubs.map/layers]

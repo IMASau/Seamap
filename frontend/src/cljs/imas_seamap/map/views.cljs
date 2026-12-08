@@ -425,7 +425,8 @@
       (:layers active-base-layer))]))
 
 (defn catalogue-layers [{:keys [map-id]}]
-  (let [{:keys [visible-layers rich-layers-by-layer-id]} @(re-frame/subscribe [:map/layers])
+  (let [visible-layers              @(re-frame/subscribe [::msubs/visible-layers])
+        rich-layers-by-layer-id     @(re-frame/subscribe [::msubs/rich-layers-by-layer-id])
         rich-layer-fn               #(get rich-layers-by-layer-id (:id %))
         opacities                   @(re-frame/subscribe [::msubs/layer-opacities])
         cql-filters                 @(re-frame/subscribe [::msubs/cql-filters])

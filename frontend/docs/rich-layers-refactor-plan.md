@@ -77,8 +77,8 @@ Not yet done (the substance of this plan):
 > With the enhanced rich layer now an explicit description of what is on
 > screen and where each part came from, **augmented layers is dropped** from
 > the plan: the lookup by id is cheap and the structure is already clear.
-> Still outstanding, in order: (1) retire the `:map/layers` facade (13
-> subscriber sites, six of them NHAT registry subs); (2) make `:dynamic-pills`
+> Still outstanding, in order: (1) ~~retire the `:map/layers` facade~~ done
+> 2026-12-08 (its 13 subscriber sites use the narrow subs directly); (2) make `:dynamic-pills`
 > a signal-graph sub over `::enhanced-rich-layers` — it is the last raw-db sub
 > running `db->ctx` on every app-db change; (3) id-key `:layer-state` and the
 > displayed-layers lookup, and change the resolver contract to match while

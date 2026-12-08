@@ -267,7 +267,9 @@
 (defn left-drawer-catalogue
   "Catalogue tab: the no-data warning, the layer search, and the hazards catalogue."
   []
-  (let [{:keys [active-layers visible-layers rich-layers-by-layer-id]} @(re-frame/subscribe [:map/layers])
+  (let [active-layers   @(re-frame/subscribe [:dbsubs.map/active-layers])
+        visible-layers  @(re-frame/subscribe [::msubs/visible-layers])
+        rich-layers-by-layer-id @(re-frame/subscribe [::msubs/rich-layers-by-layer-id])
         rich-layer-fn   #(get rich-layers-by-layer-id (:id %))
         loading-ids     @(re-frame/subscribe [::msubs/loading-layers])
         error-ids       @(re-frame/subscribe [::msubs/error-layers])

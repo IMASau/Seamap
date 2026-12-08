@@ -54,7 +54,7 @@ Plus a lookup table `[:map :rich-layers :layer-lookup]` mapping `{layer-id -> ri
 - **`::catalogue-layers`** computes `rlc-ids` — IDs of child layers (alternate-view/timeline layers that aren't the "main" layer) — and **hides them from the catalogue**; `::filtered-layers` / `::sorted-layers` layer search and sort on top of it.
 - **`::cql-filters`** produces a `{layer-id → cql-string}` lookup for the *active* layers (combining rich-layer control filters + dynamic-pill filters + the layer's own `:filter`).
 - **`::loading-layers` / `::error-layers` / `::expanded-layers` / `::layer-opacities`** carry the volatile per-layer state as id-keyed data, using `:displayed->main` to remap tile state (keyed by the displayed layer) back to catalogue layers.
-- **`:map/layers`** is a pure-data facade assembling the catalogue pipeline plus `:rich-layers-by-layer-id`; subscription outputs contain **no closures**, so components only re-render when data they use actually changes. Views needing a function build one locally (e.g. `#(get rich-layers-by-layer-id (:id %))`).
+- There is no monolithic layers sub any more (the `:map/layers` facade was removed in December 2026): views subscribe to the narrow subs they need (`::sorted-layers`, `::filtered-layers`, `::catalogue-layers`, `::visible-layers`, `::rich-layers-by-layer-id`, …), so each component only re-renders when data it uses actually changes. Subscription outputs contain **no closures**; views needing a function build one locally (e.g. `#(get rich-layers-by-layer-id (:id %))`).
 
 Event handlers can't use subscriptions, so they build an equivalent ctx with `db->ctx` per event — acceptable because events fire far less often than renders.
 

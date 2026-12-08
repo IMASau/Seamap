@@ -1124,7 +1124,7 @@
   [& [layers]]
   (let [categories @(re-frame/subscribe [:map/categories-map])
         open?      @(re-frame/subscribe [:layers-search-omnibar/open?])
-        {:keys [sorted-layers]} @(re-frame/subscribe [:map/layers])]
+        sorted-layers @(re-frame/subscribe [::msubs/sorted-layers])]
     [components/omnibar
      {:placeholder  "Search Layers..."
       :isOpen       open?
@@ -1144,7 +1144,10 @@
        :keywords    #(layer-search-keywords categories %)}}]))
 
 (defn left-drawer-catalogue []
-  (let [{:keys [filtered-layers active-layers visible-layers rich-layers-by-layer-id]} @(re-frame/subscribe [:map/layers])
+  (let [filtered-layers @(re-frame/subscribe [::msubs/filtered-layers])
+        active-layers   @(re-frame/subscribe [:dbsubs.map/active-layers])
+        visible-layers  @(re-frame/subscribe [::msubs/visible-layers])
+        rich-layers-by-layer-id @(re-frame/subscribe [::msubs/rich-layers-by-layer-id])
         rich-layer-fn   #(get rich-layers-by-layer-id (:id %))
         loading-ids     @(re-frame/subscribe [::msubs/loading-layers])
         error-ids       @(re-frame/subscribe [::msubs/error-layers])
@@ -1165,7 +1168,9 @@
        :rich-layer-fn  rich-layer-fn}]]))
 
 (defn left-drawer-active-layers []
-  (let [{:keys [active-layers visible-layers rich-layers-by-layer-id]} @(re-frame/subscribe [:map/layers])
+  (let [active-layers   @(re-frame/subscribe [:dbsubs.map/active-layers])
+        visible-layers  @(re-frame/subscribe [::msubs/visible-layers])
+        rich-layers-by-layer-id @(re-frame/subscribe [::msubs/rich-layers-by-layer-id])
         rich-layer-fn   #(get rich-layers-by-layer-id (:id %))
         loading-ids     @(re-frame/subscribe [::msubs/loading-layers])
         error-ids       @(re-frame/subscribe [::msubs/error-layers])
@@ -1182,7 +1187,7 @@
 
 
 (defn- active-layers-tab-title []
-  (let [{:keys [active-layers]} @(re-frame/subscribe [:map/layers])]
+  (let [active-layers @(re-frame/subscribe [:dbsubs.map/active-layers])]
     [:<> "Active Layers"
      (when (seq active-layers)
        [:div.notification-bubble (count active-layers)])]))
