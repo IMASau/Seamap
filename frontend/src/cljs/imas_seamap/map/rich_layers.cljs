@@ -92,9 +92,11 @@
   (let [value  (control->value control rich-layer ctx)
         values (get-in rl-async-datas [id :controls cql-property :values])]
     (boolean
-     (or
-      (= value default-value)
-      (and (not default-value) (= controller-type "slider") (seq values) (= value (apply max values)))))))
+     (or (= value default-value)
+         (and (not default-value)
+              (= controller-type "slider")
+              (seq values)
+              (= value (apply max values)))))))
 
 (defn remove-incompatible-combinations
   "Removes filter combinations that are incompatible with the current
@@ -125,18 +127,16 @@
         filter-combinations (get-in rl-async-datas [id :filter-combinations])
         valid-filter-combinations (reduce #(remove-incompatible-combinations %1 %2) filter-combinations other-controls)
         valid-values (set (map #(get % cql-property) valid-filter-combinations))]
-    (assoc
-     control
-     :values
-     (mapv
-      (fn [value]
-        (hash-map
-         :value (or value "None") ; nil is substituted with "None" for the dropdown
-         :valid? (boolean (some #(= % value) valid-values))))
-      values)
-     :value  value
-     :is-default-value? (control-is-default-value? control rich-layer ctx)
-     :cql-filter (control->cql-filter control value))))
+    (assoc control
+           :values
+           (mapv
+            (fn [value]
+              {:value  (or value "None") ; nil is substituted with "None" for the dropdown
+               :valid? (boolean (some #(= % value) valid-values))})
+            values)
+           :value  value
+           :is-default-value? (control-is-default-value? control rich-layer ctx)
+           :cql-filter (control->cql-filter control value))))
 
 (defn resolve-branch
   "Which rich-layer record supplies each feature, given the selected alternate
