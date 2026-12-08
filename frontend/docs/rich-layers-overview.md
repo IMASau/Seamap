@@ -34,7 +34,7 @@ Plus a lookup table `[:map :rich-layers :layer-lookup]` mapping `{layer-id -> ri
 
 ## `enhance-rich-layer` — the key function
 
-`enhance-rich-layer` (`src/cljs/imas_seamap/map/utils.cljs`) is where the "enrichment" happens. It takes a raw rich-layer + a **ctx** map (a bundle of the lookups it needs — see `db->ctx`; a dev-build assertion rejects a raw `db`) and produces a fully resolved object by:
+`enhance-rich-layer` (`src/cljs/imas_seamap/map/rich_layers.cljs`) is where the "enrichment" happens. It takes a raw rich-layer + a **ctx** map (a bundle of the lookups it needs — see `db->ctx`; a dev-build assertion rejects a raw `db`) and produces a fully resolved object by:
 
 1. **Resolving layer IDs → layer objects**: Each `{:layer 42}` in alternate-views/timeline/side-by-side gets its `:layer` replaced with the full layer map (via `->alternate-view`, `->timeline`, `->side-by-side-view`)
 
@@ -90,5 +90,5 @@ These were address in an August 2026 refactor; kept for historical context:
 
 Still true and worth knowing:
 
-4. **Cross-rich-layer references** (an alternate view that is another rich layer's main layer) are an indirection, but since December 2026 an explicit one: `resolve-branch` decides which record supplies each feature and `:sources` records it (see `rich-layers-configuration.md`, "Branches").
+4. **Cross-rich-layer references** (an alternate view that is another rich layer's main layer) are an indirection, but since December 2026 an explicit one: `resolve-branch` decides which record supplies each feature and `:sources` records it (see `rich-layers-configuration.md`, "Branches"). The rich-layer logic and its event handlers live in `imas-seamap.map.rich-layers`, which has no browser dependencies and is unit-tested in node (`test/cljs/imas_seamap/rich_layers_test.cljs`).
 5. **Layer objects as keys** — `[:layer-state …]`, `:active-layers` membership and the displayed-layers lookup still key by whole layer maps rather than ids; id-keying the db is the remaining prerequisite for the deferred "augmented layers" step (see the refactor plan).

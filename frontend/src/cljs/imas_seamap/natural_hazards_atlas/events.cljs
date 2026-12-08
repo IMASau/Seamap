@@ -5,7 +5,8 @@
   (:require [ajax.core :as ajax]
             [imas-seamap.utils :as utils :refer [copy-text merge-in ids->layers first-where]]
             [imas-seamap.map.events :as mevents]
-            [imas-seamap.map.utils :as mutils :refer [init-layer-legend-status init-layer-opacities rich-layer->displayed-layer]]
+            [imas-seamap.map.rich-layers :refer [rich-layer->displayed-layer]]
+            [imas-seamap.map.utils :as mutils :refer [init-layer-legend-status init-layer-opacities]]
             [imas-seamap.natural-hazards-atlas.utils :as nhatutils]
             #_[debux.cs.core :refer [dbg] :include-macros true]))
 

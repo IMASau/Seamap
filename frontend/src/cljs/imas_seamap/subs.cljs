@@ -3,7 +3,8 @@
 ;;; Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 (ns imas-seamap.subs
     (:require [clojure.set :refer [rename-keys] :as set]
-              [imas-seamap.map.utils :refer [db->ctx ->dynamic-pill] :as map-utils]
+              [imas-seamap.map.utils :refer [->dynamic-pill] :as map-utils]
+              [imas-seamap.map.rich-layers :refer [db->ctx]]
               [imas-seamap.utils :refer [first-where]]
               [imas-seamap.map.views :refer [point->latlng point-distance]]
               #_[debux.cs.core :refer [dbg] :include-macros true]

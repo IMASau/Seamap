@@ -14,7 +14,8 @@
             [imas-seamap.blueprint :as b]
             [imas-seamap.db :as db]
             [imas-seamap.utils :refer [copy-text encode-state geonetwork-force-xml merge-in parse-state append-params-from-map ajax-loaded-info ids->layers first-where]]
-            [imas-seamap.map.utils :as mutils :refer [habitat-layer? download-link latlng-distance init-layer-legend-status init-layer-opacities visible-layers enhance-rich-layer rich-layer->displayed-layer]]
+            [imas-seamap.map.rich-layers :as rich-layers :refer [db->ctx enhance-rich-layer rich-layer->displayed-layer]]
+            [imas-seamap.map.utils :as mutils :refer [habitat-layer? download-link latlng-distance init-layer-legend-status init-layer-opacities visible-layers]]
             [re-frame.core :as re-frame]
             #_[debux.cs.core :refer [dbg] :include-macros true]))
 
@@ -99,10 +100,10 @@
         {:keys [opacity-ids]} db
         layers        (get-in db [:map :layers])
         legends-shown (init-layer-legend-status layers active) ; get legends for all active layers - needed so legends can display in the pinned legends panel when the app loads
-        ctx           (mutils/db->ctx db)
+        ctx           (db->ctx db)
         legends-get   (concat
                        (map #(rich-layer->displayed-layer % ctx) legends-shown) ; displayed layers to get legends for
-                       (filter identity (map #(mutils/rich-layer->side-by-side-views-selected-layer % ctx) legends-shown))) ; get legends for any side-by-side views
+                       (filter identity (map #(rich-layers/rich-layer->side-by-side-views-selected-layer % ctx) legends-shown))) ; get legends for any side-by-side views
         db            (-> db
                           (assoc-in [:layer-state :legend-shown] legends-shown)
                           (assoc-in [:layer-state :opacity] (init-layer-opacities layers opacity-ids)))
@@ -223,7 +224,7 @@
   ;; currently-displayed layer, but the CQL filter is keyed off the
   ;; catalogue layer so we resolve it here (and snapshot it on the card)
   ;; while we still have it.
-  (let [ctx        (mutils/db->ctx db)
+  (let [ctx        (db->ctx db)
         cql-filter (mutils/layer->cql-filter layer ctx)
         {:keys [metadata_url] :as displayed-layer}
         (rich-layer->displayed-layer layer ctx)]
@@ -343,7 +344,7 @@
                                 :distance (linestring->distance linestring)
                                 :habitat :loading
                                 :bathymetry :loading})
-        ctx (mutils/db->ctx db)
+        ctx (db->ctx db)
         visible-layers (map #(rich-layer->displayed-layer % ctx) (visible-layers db-map))
         habitat-layers (filter habitat-layer? visible-layers)]
     (merge
@@ -383,7 +384,7 @@
        :message [status-text b/INTENT-DANGER]})))
 
 (defn transect-query-habitat [{{db-map :map :as db} :db} [_ query-id linestring]]
-  (let [ctx (mutils/db->ctx db)
+  (let [ctx (db->ctx db)
         visible-layers (map #(rich-layer->displayed-layer % ctx) (visible-layers db-map))
         habitat-layers (filter habitat-layer? visible-layers)
         ;; Note, we reverse because the top layer is last, so we want

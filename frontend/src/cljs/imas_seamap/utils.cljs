@@ -5,7 +5,6 @@
   (:require [cemerick.url :as url]
             [clojure.string :as string]
             [clojure.walk :refer [keywordize-keys]]
-            [imas-seamap.blueprint :as b]
             [imas-seamap.persisted-state :as persisted-state]
             [imas-seamap.state-paths :as state-paths]
             ["copy-to-clipboard" :as copy-to-clipboard]

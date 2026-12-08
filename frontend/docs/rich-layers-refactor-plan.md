@@ -63,11 +63,14 @@ Not yet done (the substance of this plan):
 > the `:map/layers` facade to the narrow subs they use, then delete the facade;
 > id-key the db layer-state; then revisit augmented layers.
 >
-> **December 2026:** the "branch resolution" enhancement (an alternate view's
-> own record supplies its timeline, controls and side-by-side views; see
-> `rich-layers-configuration.md`, "Branches") replaced the one-off timeline
-> override in `enhance-rich-layer` with `resolve-branch` and a `:sources` map
-> on the enhanced rich layer. `enhance-rich-layer` now also accepts an
+> **December 2026:** the rich-layer logic (ctx, enhancement, ingestion and the
+> user-interaction event handlers) moved out of `map/utils.cljs` into
+> `imas-seamap.map.rich-layers`, a namespace with no browser dependencies so it
+> is unit-tested in node. The occasion was the "branch resolution" enhancement
+> (an alternate view's own record supplies its timeline, controls and
+> side-by-side views; see `rich-layers-configuration.md`, "Branches"), which
+> replaced the one-off timeline override with `resolve-branch` and a `:sources`
+> map on the enhanced rich layer. `enhance-rich-layer` now also accepts an
 > already-enhanced rich layer (it restarts from the raw record), closing the
 > trap of handlers re-enhancing what views handed them.
 >

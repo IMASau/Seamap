@@ -176,7 +176,7 @@ Runtime state lives separately, keyed by rich-layer id:
 | `[:map :rich-layers :async-datas <rl-id>]` | Harvested `{:controls {<cql-property> {:values […]}}}` and `:filter-combinations` |
 
 Config, state, and async data are combined by `enhance-rich-layer`
-(`map/utils.cljs`) — computed once per state change in the
+(`map/rich_layers.cljs`) — computed once per state change in the
 `::enhanced-rich-layers` subscription (`map/subs.cljs`) and looked up as data
 everywhere else. The key derived values are `:displayed-layer`: **timeline
 selection → alternate-view selection → main layer**, which is what map

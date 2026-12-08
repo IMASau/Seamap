@@ -6,11 +6,10 @@
    [clojure.set :as set]
    [re-frame.core :as rf]
    [imas-seamap.map.resolvers :as resolvers]
-   [imas-seamap.map.utils :as map-utils :refer [enhance-rich-layer
-                                                enhanced->cql-filter
+   [imas-seamap.map.rich-layers :refer [enhance-rich-layer rich-layer-children->parents]]
+   [imas-seamap.map.utils :as map-utils :refer [enhanced->cql-filter
                                                 has-time-dimension?
                                                 region-stats-habitat-layer
-                                                rich-layer-children->parents
                                                 sort-layers viewport-layers
                                                 match-layer]]
    [imas-seamap.utils :as utils :refer [map-on-key first-where]]))
@@ -284,7 +283,7 @@
 
 (defn rich-layers-side-by-side-views
   "Enhanced rich layers that are currently active and whose active branch has
-   side-by-side views (see map-utils/resolve-branch).
+   side-by-side views (see imas-seamap.map.rich-layers/resolve-branch).
    Signals: [::enhanced-rich-layers, :dbsubs.map/rich-layers,
    :dbsubs.map/active-layers]. (rich-layers is only used to keep a stable,
    configuration-order output.)"
