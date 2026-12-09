@@ -17,7 +17,7 @@
       :feature :feature/hazard-layers          ; applied only when enabled
       :signals (fn [map-id] [[:sub ...] ...])  ; subscriptions its inputs come from
       :inputs  (fn [db map-id] [...])          ; the same values, read from app-db (for events)
-      :resolve (fn [lookup inputs] lookup')}   ; lookup is {catalogue-layer displayed-layer}
+      :resolve (fn [lookup inputs] lookup')}   ; lookup is {catalogue-layer-id displayed-layer}
 
    Resolvers register themselves when their feature's namespace loads; which of
    them apply is decided by the deployment's features. Dependency-free so the

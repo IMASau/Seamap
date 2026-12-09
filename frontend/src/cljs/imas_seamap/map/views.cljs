@@ -447,7 +447,7 @@
      (map-indexed
       (fn [i layer]
         (let [rich-layer (rich-layer-fn layer)
-              {:keys [id server_url layer_name] :as displayed-layer} (get displayed-layers-lookup layer)
+              {:keys [id server_url layer_name] :as displayed-layer} (get displayed-layers-lookup (:id layer))
               z-index (+ i 1 (count (:layers active-base-layer)))]
           ;; If there's a visible split layer (i.e. side-by-side comparison), then we want to
           ;; display two panes (left and right) for the two layers, and the side-by-side

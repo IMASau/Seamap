@@ -513,19 +513,19 @@
        (js->clj :keywordize-keys true)
        (select-keys [:lat :lng]))))
 
-(defn init-layer-legend-status [layers legend-ids]
-  (let [legends (set legend-ids)]
-    (->> layers
-         (filter (comp legends :id))
-         set)))
+(defn init-layer-legend-status
+  "The [:layer-state :legend-shown] set: the ids in `legend-ids` (eg from a saved
+   state) that are known layers."
+  [layers legend-ids]
+  (let [known (into #{} (map :id) layers)]
+    (into #{} (filter known) legend-ids)))
 
-(defn init-layer-opacities [layers opacity-maps]
-  (->> layers
-       (reduce (fn [acc lyr]
-                 (if-let [o (get opacity-maps (:id lyr))]
-                   (conj acc [lyr o])
-                   acc))
-               {})))
+(defn init-layer-opacities
+  "The [:layer-state :opacity] map {layer-id opacity}: the entries of
+   `opacity-maps` (eg from a saved state) whose layer is known."
+  [layers opacity-maps]
+  (let [known (into #{} (map :id) layers)]
+    (into {} (filter (comp known key)) opacity-maps)))
 
 (defn visible-layers
   "Shows only layers which should be visible from the map."
@@ -547,7 +547,7 @@
    seq boolean))
 
 (defn displayed-layers-lookup
-  "The {catalogue-layer displayed-layer} lookup for a map, read from app-db: the
+  "The {catalogue-layer-id displayed-layer} lookup for a map, read from app-db: the
    event-handler counterpart of the :map.layer/displayed-layers-lookup
    subscription. Rich layers resolve to their selected view, then the active
    displayed-layer resolvers apply (see imas-seamap.map.resolvers)."
@@ -574,7 +574,7 @@
         (let [under-point (if (layer->rich-layer? layer ctx)
                             (rich-layer->layer-under-point (layer->rich-layer layer ctx) point ctx)
                             layer)]
-          (get lookup under-point under-point)))
+          (get lookup (:id under-point) under-point)))
       visible-layers))))
 
 (defn layer->dynamic-pills

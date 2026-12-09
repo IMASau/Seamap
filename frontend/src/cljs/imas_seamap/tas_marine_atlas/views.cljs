@@ -17,8 +17,8 @@
    catalogue (catalogue id :region)."
   [_sidebar]
   (let [catalogue-layers @(re-frame/subscribe [::msubs/catalogue-layers])
-        active-layers   @(re-frame/subscribe [:dbsubs.map/active-layers])
-        visible-layers  @(re-frame/subscribe [::msubs/visible-layers])
+        active-ids      @(re-frame/subscribe [::msubs/active-layer-ids])
+        visible-ids     @(re-frame/subscribe [::msubs/visible-layer-ids])
         rich-layers-by-layer-id @(re-frame/subscribe [::msubs/rich-layers-by-layer-id])
         rich-layer-fn   #(get rich-layers-by-layer-id (:id %))
         loading-ids     @(re-frame/subscribe [::msubs/loading-layers])
@@ -29,8 +29,8 @@
         ;; Filter out layers in region that have no category (ie, currently just placeholders)
         layers (filter (set layers) catalogue-layers)
         layer-props
-        {:active-layers  active-layers
-         :visible-layers visible-layers
+        {:active-ids     active-ids
+         :visible-ids    visible-ids
          :loading-fn     #(contains? loading-ids (:id %))
          :error-fn       #(contains? error-ids (:id %))
          :expanded-fn    #(contains? expanded-ids (:id %))

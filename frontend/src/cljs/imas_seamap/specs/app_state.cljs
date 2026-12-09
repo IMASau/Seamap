@@ -310,11 +310,13 @@
                    :map/rich-layers]))
 
 (s/def :layer/loading-state #{:map.layer/loading :map.layer/loaded})
-(s/def :map.state/error-count (s/map-of :map/layer integer?))
-(s/def :map.state/tile-count (s/map-of :map/layer integer?))
-(s/def :map.state/legend-shown (s/coll-of :map/layer :kind set?))
-(s/def :map.state/loading-state (s/map-of :map/layer :layer/loading-state))
-(s/def :map.state/opacity (s/map-of :map/layer (s/int-in 0 100)))
+;; Keyed by layer id. Tile state (loading, tile and error counts) is keyed by the
+;; *displayed* layer's id, which the subs map back to catalogue layers.
+(s/def :map.state/error-count (s/map-of :map.layer/id integer?))
+(s/def :map.state/tile-count (s/map-of :map.layer/id integer?))
+(s/def :map.state/legend-shown (s/coll-of :map.layer/id :kind set?))
+(s/def :map.state/loading-state (s/map-of :map.layer/id :layer/loading-state))
+(s/def :map.state/opacity (s/map-of :map.layer/id (s/int-in 0 101)))
 (s/def ::layer-state (s/keys :opt-un [:map.state/loading-state
                                       :map.state/error-count
                                       :map.state/tile-count

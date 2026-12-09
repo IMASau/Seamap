@@ -9,7 +9,7 @@
 
 (def layer-a {:id 1 :kind :a})
 (def layer-b {:id 2 :kind :b})
-(def base-lookup {layer-a layer-a layer-b layer-b})
+(def base-lookup {1 layer-a 2 layer-b}) ; {catalogue-layer-id displayed-layer}
 
 (def tag-a
   {:id :tag-a :feature :feature/x
@@ -41,15 +41,15 @@
 (deftest resolvers-apply-in-order-with-their-own-inputs
   (let [features #{:feature/x :feature/y}
         out (r/apply-resolvers base-lookup features :map-2 ["two" "o" "t"])]
-    (is (= "a-two" (get-in out [layer-a :name])))
-    (is (= "ot" (get-in out [layer-b :name])))
+    (is (= "a-two" (get-in out [1 :name])))
+    (is (= "ot" (get-in out [2 :name])))
     (testing "lookup keys are untouched"
       (is (= (set (keys base-lookup)) (set (keys out)))))))
 
 (deftest disabled-resolver-is-skipped-and-consumes-no-inputs
   (let [out (r/apply-resolvers base-lookup #{:feature/y} nil ["o" "t"])]
-    (is (nil? (get-in out [layer-a :name])))
-    (is (= "ot" (get-in out [layer-b :name])))))
+    (is (nil? (get-in out [1 :name])))
+    (is (= "ot" (get-in out [2 :name])))))
 
 (deftest no-resolvers-is-identity
   (is (= base-lookup (r/apply-resolvers base-lookup #{} nil []))))

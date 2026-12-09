@@ -527,14 +527,14 @@
    [layer-catalogue-controls props]])
 
 (defn layer-catalogue-node
-  [{{:keys [active-layers visible-layers loading-fn expanded-fn error-fn opacity-fn rich-layer-fn]} :layer-props
+  [{{:keys [active-ids visible-ids loading-fn expanded-fn error-fn opacity-fn rich-layer-fn]} :layer-props
     {:keys [tooltip] :as layer} :layer
     :keys [id]}]
-  (let [active? (some #{layer} active-layers)
+  (let [active? (contains? active-ids id)
         {:keys [alternate-views-selected timeline-selected] :as rich-layer} (rich-layer-fn layer)
         layer-state
         {:active?    active?
-         :visible?   (some #{layer} visible-layers)
+         :visible?   (contains? visible-ids id)
          :loading?   (loading-fn layer)
          :expanded?  (expanded-fn layer)
          :errors?    (error-fn layer)

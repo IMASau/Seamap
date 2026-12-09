@@ -329,13 +329,13 @@
     #(enhance-rich-layer (layer->rich-layer % ctx) ctx)))
 
 (defn layer-displayed-layers-lookup
-  "A lookup map of the raw (catalogue) layer to what layers should actually be
-   displayed on the map (the event-handler counterpart of
+  "{catalogue-layer-id displayed-layer}: what should actually be displayed on the
+   map for each catalogue layer (the event-handler counterpart of
    imas-seamap.map.subs/layer-displayed-layers-lookup)."
   [layers rich-layer-fn]
   (reduce
-   (fn [m layer]
-     (assoc m layer (or (:displayed-layer (rich-layer-fn layer)) layer)))
+   (fn [m {:keys [id] :as layer}]
+     (assoc m id (or (:displayed-layer (rich-layer-fn layer)) layer)))
    {} layers))
 
 ;;; --- Ingestion ---

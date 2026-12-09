@@ -36,9 +36,9 @@
          :layers         [layer-a layer-b]            ; never persisted
          :rich-layers    {:states {11 {:tab "filters" :alternate-views-selected 55}}
                           :rich-layers [{:id 11}]}}   ; only :states persisted
-   :layer-state {:legend-shown #{layer-a}
-                 :opacity      {layer-a 40 layer-b 100} ; 100 is the default and is dropped
-                 :loading-state {layer-a :map.layer/loaded}}
+   :layer-state {:legend-shown #{101}
+                 :opacity      {101 40 202 100} ; 100 is the default and is dropped
+                 :loading-state {101 :map.layer/loaded}}
    :filters {:layers "kelp" :other-layers "never"}
    :transect {:show? true :query {:type "LineString" :coordinates [[1 2] [3 4]]} :habitat :never}
    :feature {:location {:lat -42 :lng 147} :leaflet-props {:zoom 8} :status :never}

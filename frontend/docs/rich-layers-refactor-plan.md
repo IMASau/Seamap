@@ -80,9 +80,12 @@ Not yet done (the substance of this plan):
 > Still outstanding, in order: (1) ~~retire the `:map/layers` facade~~ done
 > 2026-12-08 (its 13 subscriber sites use the narrow subs directly); (2) ~~make `:dynamic-pills`
 > a signal-graph sub~~ done 2026-12-08 (it was the last raw-db sub running
-> `db->ctx` on every app-db change); (3) id-key `:layer-state` and the
-> displayed-layers lookup, and change the resolver contract to match while
-> there is still only one resolver.
+> `db->ctx` on every app-db change); (3) ~~id-key `:layer-state` and the
+> displayed-layers lookup~~ done 2026-12-09: the five `:layer-state` maps, the
+> displayed-layers lookup (and so the resolver contract, changed while NHAT's
+> was the only resolver) and the catalogue's active/visible membership tests
+> are keyed by layer id. `:active-layers` and `:hidden-layers` still hold layer
+> maps, since ordering is part of their meaning.
 
 ## Key observations driving the ordering
 

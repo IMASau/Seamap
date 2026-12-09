@@ -267,8 +267,8 @@
 (defn left-drawer-catalogue
   "Catalogue tab: the no-data warning, the layer search, and the hazards catalogue."
   []
-  (let [active-layers   @(re-frame/subscribe [:dbsubs.map/active-layers])
-        visible-layers  @(re-frame/subscribe [::msubs/visible-layers])
+  (let [active-ids      @(re-frame/subscribe [::msubs/active-layer-ids])
+        visible-ids     @(re-frame/subscribe [::msubs/visible-layer-ids])
         rich-layers-by-layer-id @(re-frame/subscribe [::msubs/rich-layers-by-layer-id])
         rich-layer-fn   #(get rich-layers-by-layer-id (:id %))
         loading-ids     @(re-frame/subscribe [::msubs/loading-layers])
@@ -279,8 +279,8 @@
      [no-data-warning] ; a newly selected layer may have no data for the current view, with nothing else here to say why
      [views/layer-search-filter]
      [layer-catalogue :main
-      {:active-layers  active-layers
-       :visible-layers visible-layers
+      {:active-ids     active-ids
+       :visible-ids    visible-ids
        :loading-fn     #(contains? loading-ids (:id %))
        :error-fn       #(contains? error-ids (:id %))
        :expanded-fn    #(contains? expanded-ids (:id %))

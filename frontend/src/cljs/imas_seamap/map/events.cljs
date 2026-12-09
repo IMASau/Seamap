@@ -419,7 +419,7 @@
 
 (defn layer-set-opacity [{:keys [db]} [_ layer opacity]]
   (s/assert (s/int-in 0 101) opacity) ; opacity is an integer percentage from 0 to 100 inclusive
-  (let [db (assoc-in db [:layer-state :opacity layer] opacity)] ; FIXME: Instead of storing by layer we should store by layer ID
+  (let [db (assoc-in db [:layer-state :opacity (:id layer)] opacity)]
     {:db       db
      :dispatch [:maybe-autosave]}))
 
@@ -560,16 +560,16 @@
   (assoc-in db [:state-of-knowledge :region-reports] region-reports))
 
 (defn layer-started-loading [db [_ layer]]
-  (update-in db [:layer-state :loading-state] assoc layer :map.layer/loading))
+  (update-in db [:layer-state :loading-state] assoc (:id layer) :map.layer/loading))
 
 (defn layer-tile-started-loading [db [_ layer]]
-  (update-in db [:layer-state :tile-count layer] inc)) ; note, (inc nil) => 1
+  (update-in db [:layer-state :tile-count (:id layer)] inc)) ; note, (inc nil) => 1
 
 (defn layer-loading-error [db [_ layer]]
-  (update-in db [:layer-state :error-count layer] inc)) ; note, (inc nil) => 1
+  (update-in db [:layer-state :error-count (:id layer)] inc)) ; note, (inc nil) => 1
 
 (defn layer-finished-loading [db [_ layer]]
-  (update-in db [:layer-state :loading-state] assoc layer :map.layer/loaded))
+  (update-in db [:layer-state :loading-state] assoc (:id layer) :map.layer/loaded))
 
 (defn toggle-layer [{:keys [db]} [_ layer]]
   (let [layer-active? ((set (get-in db [:map :active-layers])) layer)]
@@ -586,7 +586,10 @@
                   [:maybe-autosave]]}))
 
 (defn toggle-legend-display [{:keys [db]} [_ layer]]
-  (let [db (update-in db [:layer-state :legend-shown] #(if ((set %) layer) (disj % layer) (conj (set %) layer)))
+  (let [db (update-in db [:layer-state :legend-shown]
+                      (fn [legend-shown]
+                        (let [legend-shown (set legend-shown) id (:id layer)]
+                          (if (contains? legend-shown id) (disj legend-shown id) (conj legend-shown id)))))
         ctx (db->ctx db)
         rich-layer  (enhance-rich-layer (layer->rich-layer layer ctx) ctx)
         has-cql-filter-values? (get-in rich-layer [:controls :values])]
@@ -684,10 +687,11 @@
         featured-map  (get-in db [:story-maps :featured-map])
         featured-map  (first-where #(= (% :id) featured-map) story-maps)
         ctx           (db->ctx db)
-        legends-shown (init-layer-legend-status layers active) ; get legends for all active layers - needed so legends can display in the pinned legends panel when the app loads
+        legends-shown (init-layer-legend-status layers active) ; the active layers' legends are shown at boot, so they display in the pinned legends panel when the app loads
+        legend-layers (remove nil? (ids->layers legends-shown layers))
         legends-get   (concat
-                       (map #(rich-layer->displayed-layer % ctx) legends-shown) ; displayed layers to get legends for
-                       (filter identity (map #(rich-layers/rich-layer->side-by-side-views-selected-layer % ctx) legends-shown))) ; get legends for any side-by-side views
+                       (map #(rich-layer->displayed-layer % ctx) legend-layers) ; displayed layers to get legends for
+                       (filter identity (map #(rich-layers/rich-layer->side-by-side-views-selected-layer % ctx) legend-layers))) ; get legends for any side-by-side views
         db            (-> db
                           (assoc-in [:map :active-layers] active-layers)
                           (assoc-in [:map :active-base-layer] active-base)
@@ -838,7 +842,7 @@
      [[:map/add-layer layer]
       [:left-drawer/tab "active-layers"]
       [:map/update-preview-layer nil]
-      (when-not (legends layer) [:map.layer.legend/toggle layer])
+      (when-not (contains? legends layer-id) [:map.layer.legend/toggle layer])
       [:maybe-autosave]]}))
 
 (defn add-layer
@@ -852,7 +856,7 @@
   (let [active-layers (get-in db [:map :active-layers])
         db            (cond
                         
-                        ((set active-layers) layer) ; if the layer is already active, do nothing
+                        (some #(= (:id %) (:id layer)) active-layers) ; if the layer is already active, do nothing
                         db
 
                         target-layer                ; else if a target layer was specified, insert the new layer beneath the target

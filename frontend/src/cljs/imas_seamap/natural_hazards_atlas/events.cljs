@@ -262,7 +262,7 @@
   (let [api-url-base (get-in db [:config :url-base :api-url-base])
         time         (mutils/ms-to-iso (get-in db [:display :current-time])) ; time is necessary for GeoTIFF of Thredds layers. Without image x-axis is lat and y-axis is time, with x-axis is lon and y-axis is lat
         
-        displayed-layer (get (mutils/displayed-layers-lookup db) layer)]
+        displayed-layer (get (mutils/displayed-layers-lookup db) (:id layer))]
     (update-in
      db [:map :controls :download]
      merge {:link         (mutils/download-link displayed-layer bounds download-type {:api-url-base api-url-base

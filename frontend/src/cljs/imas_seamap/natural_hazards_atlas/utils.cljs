@@ -130,17 +130,17 @@
   [lookup [hazard-layers selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?]]
   (let [hazard-layers (set hazard-layers)]
     (reduce-kv
-     (fn [m layer displayed-layer]
+     (fn [m layer-id displayed-layer]
        (if (hazard-layers displayed-layer)
          (let [dataset (hazard-layer-dataset displayed-layer selected-cmip-phase selected-model selected-scenario selected-seasonal-data is-historic?)]
-           (assoc m layer
+           (assoc m layer-id
                   (-> displayed-layer
                       (assoc :server_url (:server_url dataset))
                       (assoc :layer_name (:layer_name dataset))
                       (assoc :style (str "default-scalar/" (get-in displayed-layer [:hazardlayer :color_palette])))
                       (assoc-in [:hazardlayer :color_scale_range_min] (:color_scale_range_min dataset))
                       (assoc-in [:hazardlayer :color_scale_range_max] (:color_scale_range_max dataset)))))
-         (assoc m layer displayed-layer)))
+         (assoc m layer-id displayed-layer)))
      {} lookup)))
 
 (defn time-in-range?

@@ -101,8 +101,8 @@
 ;;; volatile layer-state family as small, id-keyed data subs. Tile-load events
 ;;; update these without touching :map/layers, and their outputs are plain data
 ;;; so unchanged values don't re-render subscribers.
-;;; Note the underlying db state is still keyed by layer objects (of the
-;;; *displayed* layer for tile state); these subs convert to catalogue-layer ids.
+;;; Tile state is keyed by the id of the *displayed* layer (what Leaflet renders);
+;;; these subs map it back to catalogue-layer ids via :displayed->main.
 
 (rf/reg-sub
  ::loading-layers
@@ -110,10 +110,9 @@
  :<- [::enhanced-rich-layers]
  (fn [[loading-state {:keys [displayed->main]}] _query-v]
    (->> loading-state
-        (keep (fn [[layer state]]
+        (keep (fn [[id state]]
                 (when (= state :map.layer/loading)
-                  (let [id (:id layer)]
-                    (get displayed->main id id)))))
+                  (get displayed->main id id))))
         set)))
 
 (rf/reg-sub
@@ -125,25 +124,24 @@
    ;; A layer is in error above a failed-tile ratio threshold, rather than on
    ;; any single error. (Might be nice to make this configurable eventually.)
    (->> tile-counts
-        (keep (fn [[layer total-count]]
+        (keep (fn [[id total-count]]
                 (when (and (pos? total-count)
-                           (> (/ (get error-counts layer 0) total-count)
+                           (> (/ (get error-counts id 0) total-count)
                               0.4))
-                  (let [id (:id layer)]
-                    (get displayed->main id id)))))
+                  (get displayed->main id id))))
         set)))
 
 (rf/reg-sub
  ::expanded-layers
  :<- [:dbsubs/layer-state-legend-shown]
  (fn [legend-shown _query-v]
-   (into #{} (map :id) legend-shown)))
+   (set legend-shown)))
 
 (rf/reg-sub
  ::layer-opacities
  :<- [:dbsubs/layer-state-opacity]
  (fn [opacities _query-v]
-   (into {} (map (fn [[layer opacity]] [(:id layer) opacity])) opacities)))
+   (or opacities {})))
 
 ;;; Phase C of the rich-layers refactor (docs/rich-layers-refactor-plan.md):
 ;;; the catalogue/filter/sort pipeline as narrow subs, which views subscribe to
@@ -156,6 +154,18 @@
  (fn [[hidden-layers active-layers] _query-v]
    (map-utils/visible-layers {:hidden-layers hidden-layers
                               :active-layers active-layers})))
+
+(rf/reg-sub
+ ::active-layer-ids
+ :<- [:dbsubs.map/active-layers]
+ (fn [active-layers _query-v]
+   (into #{} (map :id) active-layers)))
+
+(rf/reg-sub
+ ::visible-layer-ids
+ :<- [::visible-layers]
+ (fn [visible-layers _query-v]
+   (into #{} (map :id) visible-layers)))
 
 (rf/reg-sub
  ::catalogue-layers
@@ -246,15 +256,13 @@
           (map rf/subscribe (resolvers/signals features map-id)))))
 
 (defn layer-displayed-layers-lookup
-  "A lookup map of the raw (catalogue) layer to what layers should actually be
-   displayed on the map: a rich layer's selected view, then whatever the active
-   resolvers decide (e.g. the hazard dataset for the current view).
-   Note: still keyed by whole layer maps for compatibility with existing
-   consumers; id-keying comes with Phase B of the rich-layers refactor."
+  "{catalogue-layer-id displayed-layer}: what should actually be displayed on the
+   map for each catalogue layer: a rich layer's selected view, then whatever the
+   active resolvers decide (e.g. the hazard dataset for the current view)."
   [[{:keys [by-layer-id]} layers features & resolver-inputs] [_ map-id]]
   (-> (reduce
        (fn [acc {:keys [id] :as layer}]
-         (assoc acc layer (or (get-in by-layer-id [id :displayed-layer]) layer)))
+         (assoc acc id (or (get-in by-layer-id [id :displayed-layer]) layer)))
        {} layers)
       (resolvers/apply-resolvers features map-id resolver-inputs)))
 
@@ -447,7 +455,7 @@
    Signals: [::visible-layers, :map.layer/displayed-layers-lookup,
    :map.layer/legend]."
   [[visible-layers displayed-layers-lookup layer-legends] _]
-  (let [displayed-layers (map #(get displayed-layers-lookup %) visible-layers)
+  (let [displayed-layers (map #(get displayed-layers-lookup (:id %)) visible-layers)
         visible-layers-legends (map #(get layer-legends (:id %) {:status :map.legend/none}) displayed-layers)]
     (reverse visible-layers-legends)))
 

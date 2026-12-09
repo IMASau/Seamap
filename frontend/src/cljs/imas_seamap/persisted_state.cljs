@@ -169,8 +169,9 @@
           paths))
 
 (defn- ->hash-shape
-  "Replace layer objects with their ids: active layers and basemap, the shown
-   legends and non-default opacities, and the featured map."
+  "Replace layer objects with their ids (active layers and basemap, the featured
+   map) and copy the shown legends and non-default opacities, which are already
+   id-keyed, to their hash keys."
   [{:keys [layer-state] :as db}]
   (-> db
       (update :map #(-> %
@@ -178,8 +179,8 @@
                         (update :active (partial mapv :id))
                         (update :active-base :id)))
       (update :story-maps update :featured-map :id)
-      (assoc :legend-ids  (mapv :id (:legend-shown layer-state))
-             :opacity-ids (reduce (fn [acc [k v]] (if (= v 100) acc (conj acc [(:id k) v]))) {} (:opacity layer-state)))))
+      (assoc :legend-ids  (vec (:legend-shown layer-state))
+             :opacity-ids (into {} (remove (fn [[_ v]] (= v 100))) (:opacity layer-state)))))
 
 (defn encode-state
   "A string suitable for storing in the URL's hash. The deployment's features are

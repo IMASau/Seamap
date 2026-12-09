@@ -317,7 +317,7 @@
               200))))}])))
 
 (defn- active-layer-selection-list
-  [{:keys [layers visible-layers loading-fn error-fn expanded-fn opacity-fn rich-layer-fn]}]
+  [{:keys [layers visible-ids loading-fn error-fn expanded-fn opacity-fn rich-layer-fn]}]
   [components/items-selection-list
    {:items
     (for [{:keys [id] :as layer} layers]
@@ -327,7 +327,7 @@
         {:layer layer
          :layer-state
          {:active?   true
-          :visible?  (some #{layer} visible-layers)
+          :visible?  (contains? visible-ids id)
           :loading?  (loading-fn layer)
           :errors?   (error-fn layer)
           :expanded? (expanded-fn layer)
@@ -1145,8 +1145,8 @@
 
 (defn left-drawer-catalogue []
   (let [filtered-layers @(re-frame/subscribe [::msubs/filtered-layers])
-        active-layers   @(re-frame/subscribe [:dbsubs.map/active-layers])
-        visible-layers  @(re-frame/subscribe [::msubs/visible-layers])
+        active-ids      @(re-frame/subscribe [::msubs/active-layer-ids])
+        visible-ids     @(re-frame/subscribe [::msubs/visible-layer-ids])
         rich-layers-by-layer-id @(re-frame/subscribe [::msubs/rich-layers-by-layer-id])
         rich-layer-fn   #(get rich-layers-by-layer-id (:id %))
         loading-ids     @(re-frame/subscribe [::msubs/loading-layers])
@@ -1159,8 +1159,8 @@
     [:<>
      [layer-search-filter]
      [layer-catalogue :main catalogue-layers
-      {:active-layers  active-layers
-       :visible-layers visible-layers
+      {:active-ids     active-ids
+       :visible-ids    visible-ids
        :loading-fn     #(contains? loading-ids (:id %))
        :error-fn       #(contains? error-ids (:id %))
        :expanded-fn    #(contains? expanded-ids (:id %))
@@ -1169,7 +1169,7 @@
 
 (defn left-drawer-active-layers []
   (let [active-layers   @(re-frame/subscribe [:dbsubs.map/active-layers])
-        visible-layers  @(re-frame/subscribe [::msubs/visible-layers])
+        visible-ids     @(re-frame/subscribe [::msubs/visible-layer-ids])
         rich-layers-by-layer-id @(re-frame/subscribe [::msubs/rich-layers-by-layer-id])
         rich-layer-fn   #(get rich-layers-by-layer-id (:id %))
         loading-ids     @(re-frame/subscribe [::msubs/loading-layers])
@@ -1178,7 +1178,7 @@
         layer-opacities @(re-frame/subscribe [::msubs/layer-opacities])]
     [active-layer-selection-list
      {:layers         active-layers
-      :visible-layers visible-layers
+      :visible-ids    visible-ids
       :loading-fn     #(contains? loading-ids (:id %))
       :error-fn       #(contains? error-ids (:id %))
       :expanded-fn    #(contains? expanded-ids (:id %))
