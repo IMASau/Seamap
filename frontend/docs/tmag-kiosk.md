@@ -171,6 +171,8 @@ what's still open. Keep it current: update it in the same change as the code it 
   story card's width, so it morphs the same way to and from the list (`panel-morph-step`).
 - The media card is 16:9, the shape of most media, above a caption strip (two lines) and a
   row for its controls. Items are laid over the window, so no photo can resize the card.
+  An item's `overlay` readings are laid over it, in its top-left corner (the expand icon
+  has the top-right, a video's controls the bottom), and let taps through to it.
 - Videos use the kiosk's own controls (big play button; play/pause, seek, time), sized
   for touch, without the browser's download, speed and picture-in-picture options.
 - The kiosk never plays sound (the client's call): story videos are always muted, with no

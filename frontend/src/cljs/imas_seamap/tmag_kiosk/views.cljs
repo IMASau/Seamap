@@ -382,7 +382,12 @@
            [:img {:src      url
                   :alt      (or caption "")
                   :class    (when-not expanded? "expandable")
-                  :on-click #(when-not expanded? (re-frame/dispatch [:kiosk.media/expand]))}])])
+                  :on-click #(when-not expanded? (re-frame/dispatch [:kiosk.media/expand]))}])
+         ;; The item's `overlay` readings, laid over it (top-left: the expand
+         ;; icon has the top-right, a video's controls the bottom). Taps go
+         ;; through to the item.
+         (when (seq overlay)
+           [:div.media-readings (map-indexed (fn [i r] ^{:key i} [reading r]) overlay)])])
       (when url
         [:button.media-expand
          {:aria-label (if expanded? "Make smaller" "Make bigger")
@@ -392,9 +397,7 @@
       (when url
         ^{:key url}
         [:div.media-item
-         (when (seq caption) [:p caption])
-         (when (seq overlay)
-           [:div.media-readings (map-indexed (fn [i r] ^{:key i} [reading r]) overlay)])])]
+         (when (seq caption) [:p caption])])]
      ;; The row keeps its height when empty, so the card never changes shape.
      [:div.media-controls
       (when (> total 1)

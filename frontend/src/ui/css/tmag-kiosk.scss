@@ -728,7 +728,7 @@
         font-variant-numeric: tabular-nums;
     }
     // Long captions scroll in their own strip rather than resizing the card.
-    // Two lines of caption, or one and the readings.
+    // Two lines of caption.
     .media-caption {
         height: u(72);
         padding: u(10) u(18);
@@ -736,16 +736,31 @@
         overscroll-behavior: contain;
         background: rgba(4, 20, 28, .78);
 
-        p { margin: 0 0 u(6); font-size: u(17); line-height: 1.35; }
+        p { margin: 0; font-size: u(17); line-height: 1.35; }
     }
-    .media-readings { display: flex; flex-wrap: wrap; gap: u(4) u(20); }
+    // An item's `overlay` readings, over its top-left corner, clear of the
+    // expand icon (top-right) and a video's controls (bottom). Taps go through
+    // to the photo or video.
+    .media-window .media-readings {
+        position: absolute;
+        top: u(8);
+        left: u(8);
+        max-width: calc(100% - #{u(80)});
+        display: flex;
+        flex-direction: column;
+        gap: u(2);
+        padding: u(7) u(12);
+        border-radius: u(12);
+        background: rgba(4, 20, 28, .62);
+        pointer-events: none;
+    }
     .media-reading {
         display: flex;
         gap: u(7);
         align-items: baseline;
         font-size: u(15);
 
-        span { color: rgba(255, 255, 255, .7); }
+        span { color: rgba(255, 255, 255, .75); }
         b { font-variant-numeric: tabular-nums; }
     }
     .media-count { font-size: u(17); font-weight: 800; font-variant-numeric: tabular-nums; }
