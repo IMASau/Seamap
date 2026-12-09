@@ -5,16 +5,16 @@
   (:require
    [clojure.set :as set]
    [re-frame.core :as rf]
-   [imas-seamap.map.utils :as map-utils :refer [enhance-rich-layer
-                                                enhanced->cql-filter
+   [imas-seamap.map.resolvers :as resolvers]
+   [imas-seamap.map.rich-layers :refer [enhance-rich-layer rich-layer-children->parents]]
+   [imas-seamap.map.utils :as map-utils :refer [enhanced->cql-filter
                                                 has-time-dimension?
                                                 region-stats-habitat-layer
-                                                rich-layer-children->parents
                                                 sort-layers viewport-layers
                                                 match-layer]]
    [imas-seamap.utils :as utils :refer [map-on-key first-where]]))
 
-(defn map-props [db _] (-> db :map (select-keys [:zoom :center :bounds])))
+(defn map-props [db _] (-> db :map (select-keys [:zoom :center :bounds :crs :min-zoom :max-zoom :max-bounds])))
 
 (rf/reg-sub :dbsubs/layer-state-loading (fn [db _] (get-in db [:layer-state :loading-state])))
 (rf/reg-sub :dbsubs/layer-state-error-count (fn [db _] (get-in db [:layer-state :error-count])))
@@ -91,12 +91,18 @@
       :by-layer-id      by-layer-id
       :displayed->main  displayed->main})))
 
+(rf/reg-sub
+ ::rich-layers-by-layer-id
+ :<- [::enhanced-rich-layers]
+ (fn [{:keys [by-layer-id]} _query-v]
+   by-layer-id))
+
 ;;; Phase B of the rich-layers refactor (docs/rich-layers-refactor-plan.md): the
 ;;; volatile layer-state family as small, id-keyed data subs. Tile-load events
 ;;; update these without touching :map/layers, and their outputs are plain data
 ;;; so unchanged values don't re-render subscribers.
-;;; Note the underlying db state is still keyed by layer objects (of the
-;;; *displayed* layer for tile state); these subs convert to catalogue-layer ids.
+;;; Tile state is keyed by the id of the *displayed* layer (what Leaflet renders);
+;;; these subs map it back to catalogue-layer ids via :displayed->main.
 
 (rf/reg-sub
  ::loading-layers
@@ -104,10 +110,9 @@
  :<- [::enhanced-rich-layers]
  (fn [[loading-state {:keys [displayed->main]}] _query-v]
    (->> loading-state
-        (keep (fn [[layer state]]
+        (keep (fn [[id state]]
                 (when (= state :map.layer/loading)
-                  (let [id (:id layer)]
-                    (get displayed->main id id)))))
+                  (get displayed->main id id))))
         set)))
 
 (rf/reg-sub
@@ -119,29 +124,28 @@
    ;; A layer is in error above a failed-tile ratio threshold, rather than on
    ;; any single error. (Might be nice to make this configurable eventually.)
    (->> tile-counts
-        (keep (fn [[layer total-count]]
+        (keep (fn [[id total-count]]
                 (when (and (pos? total-count)
-                           (> (/ (get error-counts layer 0) total-count)
+                           (> (/ (get error-counts id 0) total-count)
                               0.4))
-                  (let [id (:id layer)]
-                    (get displayed->main id id)))))
+                  (get displayed->main id id))))
         set)))
 
 (rf/reg-sub
  ::expanded-layers
  :<- [:dbsubs/layer-state-legend-shown]
  (fn [legend-shown _query-v]
-   (into #{} (map :id) legend-shown)))
+   (set legend-shown)))
 
 (rf/reg-sub
  ::layer-opacities
  :<- [:dbsubs/layer-state-opacity]
  (fn [opacities _query-v]
-   (into {} (map (fn [[layer opacity]] [(:id layer) opacity])) opacities)))
+   (or opacities {})))
 
 ;;; Phase C of the rich-layers refactor (docs/rich-layers-refactor-plan.md):
-;;; the catalogue/filter/sort pipeline as narrow subs. :map/layers below is a
-;;; facade assembling these; migrate consumers to the individual subs over time.
+;;; the catalogue/filter/sort pipeline as narrow subs, which views subscribe to
+;;; directly (the :map/layers facade that assembled them was removed Dec 2026).
 
 (rf/reg-sub
  ::visible-layers
@@ -150,6 +154,18 @@
  (fn [[hidden-layers active-layers] _query-v]
    (map-utils/visible-layers {:hidden-layers hidden-layers
                               :active-layers active-layers})))
+
+(rf/reg-sub
+ ::active-layer-ids
+ :<- [:dbsubs.map/active-layers]
+ (fn [active-layers _query-v]
+   (into #{} (map :id) active-layers)))
+
+(rf/reg-sub
+ ::visible-layer-ids
+ :<- [::visible-layers]
+ (fn [visible-layers _query-v]
+   (into #{} (map :id) visible-layers)))
 
 (rf/reg-sub
  ::catalogue-layers
@@ -213,39 +229,10 @@
                      [id cql-filter])))
            active-layers))))
 
-;;; Facade over the narrow subs above, retained while consumers migrate to them;
-;;; remove once nothing subscribes to it. The output is pure data (no closures),
-;;; so subscribers only re-render when the values they use actually change.
-;;; Loading/error/expanded/opacity state and CQL filters live in their own
-;;; id-keyed subs (::loading-layers, ::error-layers, ::expanded-layers,
-;;; ::layer-opacities, ::cql-filters).
-(rf/reg-sub
- :map/layers
- (fn [_query-v]
-   {:layers           (rf/subscribe [:dbsubs.map/layers])
-    :active-layers    (rf/subscribe [:dbsubs.map/active-layers])
-    :visible-layers   (rf/subscribe [::visible-layers])
-    :catalogue-layers (rf/subscribe [::catalogue-layers])
-    :filtered-layers  (rf/subscribe [::filtered-layers])
-    :sorted-layers    (rf/subscribe [::sorted-layers])
-    :enhanced         (rf/subscribe [::enhanced-rich-layers])})
- (fn [{:keys [layers active-layers visible-layers catalogue-layers filtered-layers sorted-layers enhanced]} _query-v]
-   {:layers           layers
-    :active-layers    active-layers
-    :visible-layers   visible-layers
-    :filtered-layers  filtered-layers
-    :sorted-layers    sorted-layers
-    :catalogue-layers catalogue-layers
-    :rich-layers-by-layer-id (:by-layer-id enhanced)}))
-
-;;; This is extracted out from the :map/layers subscription as a
-;;; stand-alone. It is a performance-related trade-off; it makes
-;;; semantic sense to be included in the main map-layers sub, but the
-;;; downside is the viewport-layers are by definition recalculated
-;;; when the viewport bounds change, which is basically any map
-;;; interaction. Extracting it out as a stand-alone means only the
-;;; sidebar needs to subscribe to it, and the map itself receives far
-;;; fewer subscription updates.
+;;; Kept separate from the catalogue pipeline on purpose: the viewport layers
+;;; are by definition recalculated when the viewport bounds change, which is
+;;; basically any map interaction, so only the sidebar subscribes to this and
+;;; the map itself receives far fewer subscription updates.
 (rf/reg-sub
  :map/layers.viewport
  :<- [:dbsubs.map/layers]
@@ -257,21 +244,31 @@
 ; 'map-layers' sub above. This sub is part of a new strategy to break up the
 ; monolothic sub into smaller subs that are easier to manage and take advantage of
 ; the the re-frame subscription DAG.
+(defn layer-displayed-layers-lookup-signals
+  "Signals for layer-displayed-layers-lookup: the rich-layer data and the layers,
+   plus whatever the active displayed-layer resolvers need (see
+   imas-seamap.map.resolvers), which may depend on the map id."
+  [[_ map-id]]
+  (let [features @(rf/subscribe [:feature/all])]
+    (into [(rf/subscribe [::enhanced-rich-layers])
+           (rf/subscribe [:dbsubs.map/layers])
+           (rf/subscribe [:feature/all])]
+          (map rf/subscribe (resolvers/signals features map-id)))))
+
 (defn layer-displayed-layers-lookup
-  "A lookup map of the raw (catalogue) layer to what layers should actually be
-   displayed on the map.
-   Signals: [::enhanced-rich-layers, :dbsubs.map/layers].
-   Note: still keyed by whole layer maps for compatibility with existing
-   consumers; id-keying comes with Phase B of the rich-layers refactor."
-  [[{:keys [by-layer-id]} layers] _]
-  (reduce
-   (fn [acc {:keys [id] :as layer}]
-     (assoc acc layer (or (get-in by-layer-id [id :displayed-layer]) layer)))
-   {} layers))
+  "{catalogue-layer-id displayed-layer}: what should actually be displayed on the
+   map for each catalogue layer: a rich layer's selected view, then whatever the
+   active resolvers decide (e.g. the hazard dataset for the current view)."
+  [[{:keys [by-layer-id]} layers features & resolver-inputs] [_ map-id]]
+  (-> (reduce
+       (fn [acc {:keys [id] :as layer}]
+         (assoc acc id (or (get-in by-layer-id [id :displayed-layer]) layer)))
+       {} layers)
+      (resolvers/apply-resolvers features map-id resolver-inputs)))
 
 (defn rich-layers-side-by-side-views
-  "Enhanced rich layers that are currently active and have side-by-side views
-   configured.
+  "Enhanced rich layers that are currently active and whose active branch has
+   side-by-side views (see imas-seamap.map.rich-layers/resolve-branch).
    Signals: [::enhanced-rich-layers, :dbsubs.map/rich-layers,
    :dbsubs.map/active-layers]. (rich-layers is only used to keep a stable,
    configuration-order output.)"
@@ -458,7 +455,7 @@
    Signals: [::visible-layers, :map.layer/displayed-layers-lookup,
    :map.layer/legend]."
   [[visible-layers displayed-layers-lookup layer-legends] _]
-  (let [displayed-layers (map #(get displayed-layers-lookup %) visible-layers)
+  (let [displayed-layers (map #(get displayed-layers-lookup (:id %)) visible-layers)
         visible-layers-legends (map #(get layer-legends (:id %) {:status :map.legend/none}) displayed-layers)]
     (reverse visible-layers-legends)))
 

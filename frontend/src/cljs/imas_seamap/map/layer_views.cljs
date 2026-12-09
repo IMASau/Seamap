@@ -5,6 +5,7 @@
             [imas-seamap.components :as components]
             [clojure.string :as string]
             [imas-seamap.utils :refer [first-where round-to-nearest]]
+            [imas-seamap.subs.features]  ; Phase 3: feature flag subscriptions
             #_[debux.cs.core :refer [dbg] :include-macros true]))
 
 (defn- layer-status-icons
@@ -139,23 +140,24 @@
 (defn- layer-card-controls
   "To the right of the layer name. Basic controls for the layer, like getting info
    and disabling the layer."
-  [{:keys [layer tma?] {:keys [visible?]} :layer-state}]
-  [:div.layer-controls
-   
-   [layer-card-control
-    {:tooltip  (if visible? "Hide layer" "Show layer")
-     :icon     (if visible? "eye-on" "eye-off")
-     :on-click #(re-frame/dispatch [:map/toggle-layer-visibility layer])}]
-   
-   [layer-card-control
-    {:tooltip  (if tma? "Layer info" "Layer info / Download data")
-     :icon     "info-sign"
-     :on-click #(re-frame/dispatch [:map.layer/show-info layer])}]
+  [{:keys [layer] {:keys [visible?]} :layer-state}]
+  (let [layer-info-label @(re-frame/subscribe [:branding/label :layer-info])]
+    [:div.layer-controls
 
-   [layer-card-control
-    {:tooltip  "Zoom to layer"
-     :icon     "locate"
-     :on-click #(re-frame/dispatch [:map/pan-to-layer layer])}]])
+     [layer-card-control
+      {:tooltip  (if visible? "Hide layer" "Show layer")
+       :icon     (if visible? "eye-on" "eye-off")
+       :on-click #(re-frame/dispatch [:map/toggle-layer-visibility layer])}]
+
+     [layer-card-control
+      {:tooltip  (or layer-info-label "Layer info")
+       :icon     "info-sign"
+       :on-click #(re-frame/dispatch [:map.layer/show-info layer])}]
+
+     [layer-card-control
+      {:tooltip  "Zoom to layer"
+       :icon     "locate"
+       :on-click #(re-frame/dispatch [:map/pan-to-layer layer])}]]))
 
 (defn- opacity-slider
   [{:keys [layer] {:keys [opacity]} :layer-state}]
@@ -281,7 +283,7 @@
 
 (defn- timeline-select
   [{:keys [layer]
-    {{:keys [timeline timeline-selected timeline-disabled? slider-label displayed-layer] :as rich-layer} :rich-layer} :layer-state}]
+    {{:keys [timeline timeline-selected slider-label displayed-layer] :as rich-layer} :rich-layer} :layer-state}]
   (let [timeline   (sort-by :value timeline)
         values     (map :value timeline)
         gaps      (:gaps
@@ -305,9 +307,8 @@
        :max      (apply max values)
        :step     0.01
        ;; Fall back to a defined value: the displayed layer may not be on the
-       ;; timeline at all (eg an alternate view without its own timeline, where
-       ;; the slider renders disabled), and a controlled input must never
-       ;; receive nil:
+       ;; timeline (eg an alternate view whose own timeline omits it), and a
+       ;; controlled input must never receive nil:
        :value    (or
                   (:value (or timeline-selected (first-where #(= (get-in % [:layer :id]) (:id (or displayed-layer layer))) timeline)))
                   (apply min values))
@@ -315,8 +316,7 @@
        :on-input (fn [e]
                    (let [value (-> e .-target .-value)
                          nearest-value (round-to-nearest value values)]
-                     (re-frame/dispatch [:map.rich-layer/timeline-selected rich-layer (first-where #(= (:value %) nearest-value) timeline)])))
-       :disabled timeline-disabled?}]
+                     (re-frame/dispatch [:map.rich-layer/timeline-selected rich-layer (first-where #(= (:value %) nearest-value) timeline)])))}]
      [:div.time-range
       (map-indexed
        (fn [i v]
@@ -490,31 +490,32 @@
   "To the right of the layer name. Basic controls for the layer, like getting info
    and enabling/disabling the layer. Differs from layer-card-controls in what
    controls are displayed."
-  [{:keys [layer tma?]
+  [{:keys [layer]
     {{:keys [icon tooltip] :as rich-layer} :rich-layer} :layer-state}]
-  [:div.layer-controls
+  (let [layer-info-label @(re-frame/subscribe [:branding/label :layer-info])]
+    [:div.layer-controls
 
-   (when rich-layer
+     (when rich-layer
+       [layer-control
+        {:tooltip  tooltip
+         :icon     icon
+         :on-click #(re-frame/dispatch [:map.rich-layer/configure rich-layer])}])
+
      [layer-control
-      {:tooltip  tooltip
-       :icon     icon
-       :on-click #(re-frame/dispatch [:map.rich-layer/configure rich-layer])}])
+      {:tooltip  (or layer-info-label "Layer info")
+       :icon     "info-sign"
+       :on-click #(re-frame/dispatch [:map.layer/show-info layer])}]
 
-   [layer-control
-    {:tooltip  (if tma? "Layer info" "Layer info / Download data")
-     :icon     "info-sign"
-     :on-click #(re-frame/dispatch [:map.layer/show-info layer])}]
-
-   [layer-control
-    {:tooltip  "Zoom to layer"
-     :icon     "locate"
-     :on-click #(re-frame/dispatch [:map/pan-to-layer layer])}]])
+     [layer-control
+      {:tooltip  "Zoom to layer"
+       :icon     "locate"
+       :on-click #(re-frame/dispatch [:map/pan-to-layer layer])}]]))
 
 (defn layer-catalogue-header
   "Top part of layer catalogue element. Always visible. Contains the layer status,
    name, and basic controls for the layer. Differs from layer-card-header in what
    controls are displayed."
-  [{:keys [layer _tma?] {:keys [active? visible?] :as layer-state} :layer-state :as props}]
+  [{:keys [layer] {:keys [active? visible?] :as layer-state} :layer-state :as props}]
   [:div.layer-header
    [b/tooltip {:content (if active? "Deactivate layer" "Activate layer")}
     [b/checkbox
@@ -526,14 +527,14 @@
    [layer-catalogue-controls props]])
 
 (defn layer-catalogue-node
-  [{{:keys [active-layers visible-layers loading-fn expanded-fn error-fn opacity-fn rich-layer-fn]} :layer-props
+  [{{:keys [active-ids visible-ids loading-fn expanded-fn error-fn opacity-fn rich-layer-fn]} :layer-props
     {:keys [tooltip] :as layer} :layer
-    :keys [id tma?]}]
-  (let [active? (some #{layer} active-layers)
+    :keys [id]}] ; the tree node's id (a string), not the layer's
+  (let [active? (contains? active-ids (:id layer))
         {:keys [alternate-views-selected timeline-selected] :as rich-layer} (rich-layer-fn layer)
         layer-state
         {:active?    active?
-         :visible?   (some #{layer} visible-layers)
+         :visible?   (contains? visible-ids (:id layer))
          :loading?   (loading-fn layer)
          :expanded?  (expanded-fn layer)
          :errors?    (error-fn layer)
@@ -544,5 +545,5 @@
                  "catalogue-layer-node"
                  (when active? " active-layer")
                  (when (or (seq tooltip) alternate-views-selected timeline-selected) " has-tooltip"))
-     :nodeData  {:previewLayer layer}
-     :label     (reagent/as-element [layer-catalogue-header {:layer layer :layer-state layer-state :tma? tma?}])}))
+     :nodeData  {:previewLayerId (:id layer)} ; only the id goes through React; the hover handler looks the layer up
+     :label     (reagent/as-element [layer-catalogue-header {:layer layer :layer-state layer-state}])}))
