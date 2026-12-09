@@ -176,7 +176,8 @@
   kept (applying any refresh that arrived mid-story); the open story is closed."
   [{:keys [pending-stories] :as kiosk}]
   (cond-> (dissoc kiosk :story-id :step-index :intro? :pending-stories :keep-view? :media-index :landed-step
-                  :feature-media :feature-html :feature-query :bookmark :still-there? :start-view)
+                  :feature-media :feature-html :feature-query :bookmark :still-there? :start-view
+                  :media-expanded?)
     pending-stories (assoc :stories pending-stories)))
 
 (declare prepare-flights home-target)
@@ -639,7 +640,7 @@
 (defn open-story [{:keys [db]} [_ story-id]]
   (let [db         (update db :kiosk #(-> %
                                           (assoc :story-id story-id :step-index 0 :media-index 0 :intro? true)
-                                          (dissoc :feature-media :feature-html :feature-query)))
+                                          (dissoc :feature-media :feature-html :feature-query :media-expanded?)))
         uncached   (->> (current-story db) story-shortcodes
                         (remove #(get-in db [:kiosk :save-states %])))
         prepare    (prepare-flights db)]
@@ -666,12 +667,13 @@
   "Back from the first step to the intro card; the map stays put. From a
   bookmark, Begin flies back to the step (it's not showing)."
   [db _]
-  (update db :kiosk #(cond-> (-> % (assoc :intro? true :media-index 0) (dissoc :feature-media :feature-html :feature-query :bookmark))
+  (update db :kiosk #(cond-> (-> % (assoc :intro? true :media-index 0) (dissoc :feature-media :feature-html :feature-query :bookmark :media-expanded?))
                        (:bookmark %) (dissoc :landed-step))))
 
 (defn go-to-step [{:keys [db]} [_ index]]
   (when (< -1 index (count (:steps (current-story db))))
-    {:db       (update db :kiosk #(-> % (assoc :step-index index :media-index 0) (dissoc :feature-media :feature-html :feature-query :bookmark)))
+    ;; The media card goes back to its size (see `expand-media`).
+    {:db       (update db :kiosk #(-> % (assoc :step-index index :media-index 0) (dissoc :feature-media :feature-html :feature-query :bookmark :media-expanded?)))
      :dispatch [:kiosk.step/apply-view]}))
 
 (defn reset-map
@@ -711,7 +713,9 @@
   [{:keys [db] :as cofx} event]
   (if (get-in db [:kiosk :bookmark])
     (reset-map cofx event)
-    {:db (update db :kiosk #(-> % (assoc :media-index 0) (dissoc :feature-media :feature-html :feature-query)))}))
+    {:db (update db :kiosk #(cond-> (-> % (assoc :media-index 0) (dissoc :feature-media :feature-html :feature-query))
+                              ;; Return to stories: the home map's media card goes.
+                              (not (:story-id %)) (dissoc :media-expanded?)))}))
 
 (defn map-reset
   "Back at the step's view after Reset map: the flights on from it are made
@@ -1003,6 +1007,21 @@
   [db [_ index]]
   (assoc-in db [:kiosk :media-index] index))
 
+;; The media card can be expanded in place (see `views/media-card`): the
+;; visitor taps a photo or the expand icon, and a tap on the map, or the icon,
+;; shrinks it again. Both animate. It stays expanded between items, and goes
+;; back to its size, without animating, when the step changes (Next, Back, the
+;; intro card), a story opens, or the kiosk resets.
+
+(defn expand-media [{:keys [db]} _]
+  (when-not (get-in db [:kiosk :media-expanded?])
+    {:db                  (assoc-in db [:kiosk :media-expanded?] true)
+     :kiosk/animate-media :grow}))
+
+(defn shrink-media [{:keys [db]} _]
+  (when (get-in db [:kiosk :media-expanded?])
+    {:db                  (update db :kiosk dissoc :media-expanded?)
+     :kiosk/animate-media :shrink}))
 (defn- landed
   "`db` with the map's view kept as where it landed, for Reset map (see
   `imas-seamap.tmag-kiosk.subs/reset-map?`). A landing's `on-land` comes after

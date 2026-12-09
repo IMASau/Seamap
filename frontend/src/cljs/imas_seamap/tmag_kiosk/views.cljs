@@ -278,34 +278,47 @@
 (defn- media-video
   "A video with the kiosk's own controls, sized for touch, and none of the
   browser's extras (download, playback speed, picture-in-picture). Tapping the
-  video plays or pauses it."
-  [_url]
+  video plays or pauses it. Always muted, with no sound control: the kiosk
+  never plays sound (the client's call; its videos are meant to be silent).
+  It plays by itself when the media card is expanded with it showing, or when
+  the visitor moves to it in the expanded card (`expanded?`)."
+  [_url _expanded?]
   (let [video   (atom nil)
-        state   (r/atom {:playing? false :muted? false :time 0 :duration 0})
+        ;; Whether the card was expanded at the last render, to play the video
+        ;; as it's expanded (or shown, if it already was).
+        was-expanded? (atom false)
+        state   (r/atom {:playing? false :time 0 :duration 0})
         sync!   #(when-let [^js v @video]
                    (reset! state {:playing? (not (.-paused v))
-                                  :muted?   (.-muted v)
                                   :time     (.-currentTime v)
                                   :duration (if (js/isFinite (.-duration v)) (.-duration v) 0)}))
         toggle! #(when-let [^js v @video]
                    (if (.-paused v) (.catch (.play v) (fn [_])) (.pause v)))
-        mute!   #(when-let [^js v @video] (set! (.-muted v) (not (.-muted v))))
-        seek!   #(when-let [^js v @video] (set! (.-currentTime v) (js/parseFloat (.. % -target -value))))]
-    (fn [url]
-      (let [{:keys [playing? muted? time duration]} @state]
+        seek!   #(when-let [^js v @video] (set! (.-currentTime v) (js/parseFloat (.. % -target -value))))
+        play!   #(when-let [^js v @video] (when (.-paused v) (.catch (.play v) (fn [_]))))]
+    (fn [url expanded?]
+      (when (and expanded? (not @was-expanded?))
+        (r/after-render play!))
+      (reset! was-expanded? expanded?)
+      (let [{:keys [playing? time duration]} @state]
         [:div.media-video
          [:video {:src                     url
                   :preload                 "metadata"
                   :playsInline             true
                   :disablePictureInPicture true
-                  :ref                     #(reset! video %)
+                  :muted                   true
+                  ;; React's `muted` prop isn't reliably applied, so set the
+                  ;; property too.
+                  :ref                     #(do (reset! video %) (when % (set! (.-muted %) true)))
                   :on-click                toggle!
                   :on-play                 sync!
                   :on-pause                sync!
                   :on-ended                sync!
                   :on-time-update          sync!
                   :on-loaded-metadata      sync!
-                  :on-volume-change        sync!}]
+                  ;; Anything else unmuting it (eg the browser's own media
+                  ;; controls) is undone at once.
+                  :on-volume-change        #(set! (.. % -target -muted) true)}]
          (when-not playing?
            [:button.video-play-big {:aria-label "Play" :on-click toggle!} [b/icon {:icon "play"}]])
          [:div.video-controls
@@ -313,31 +326,68 @@
            [b/icon {:icon (if playing? "pause" "play")}]]
           [:input.video-seek {:type "range" :min 0 :max duration :step "any" :value time
                               :aria-label "Position" :on-change seek!}]
-          [:span.video-time (clock time) " / " (clock duration)]
-          [:button {:aria-label (if muted? "Unmute" "Mute") :on-click mute!}
-           [b/icon {:icon (if muted? "volume-off" "volume-up")}]]]]))))
+          [:span.video-time (clock time) " / " (clock duration)]]]))))
 
 (def ^:private max-media-dots 8)
+
+;; How many times bigger the expanded media card is. Everything in it scales
+;; with it (its design unit is multiplied, `--media-k` in tmag-kiosk.scss), so
+;; the expanded card is the card exactly, larger: the growth animates as a
+;; scale, and the layout is redone once rather than every frame. At 1.8 the
+;; card stays clear of Reset map below it at 16:9, and covers a bit over half
+;; the map beside the story card.
+(def ^:private media-expansion 1.8)
+
+(defn- animate-media!
+  "Grows the media card from its size into its expanded size (`:grow`), or
+  shrinks it back (`:shrink`), about the middle of its left edge, once it has
+  been redrawn at the new size. Transform only, so it's composited."
+  [direction]
+  (r/after-render
+   #(when-let [^js card (.querySelector js/document ".media-card")]
+      (let [from (if (= direction :grow) (/ 1 media-expansion) media-expansion)]
+        (.animate card
+                  #js [#js {:transform (str "translateY(-50%) scale(" from ")")}
+                       #js {:transform "translateY(-50%) scale(1)"}]
+                  #js {:duration 250 :easing "cubic-bezier(.2, 0, 0, 1)"})))))
+
+(re-frame/reg-fx :kiosk/animate-media animate-media!)
 
 ;; Every step has media, so the card is there for the whole story: it shows
 ;; with the story card and stays put between steps. Only its contents change:
 ;; they're empty while a flight is under way (see `:kiosk/media`) and fade in
 ;; on landing, and again as the visitor moves between items.
+;;
+;; The visitor can expand it in place (`events/expand-media`): tapping a photo,
+;; or the expand icon in the window's corner. It grows from where it is, its
+;; left edge staying put, over the map. While it's expanded, a tap on the map
+;; (`media-scrim`) only shrinks it, and so does the icon; the story card and
+;; Reset map work as ever. A video plays as it's expanded.
 (defn- media-card []
-  (let [media @(re-frame/subscribe [:kiosk/media])
-        index @(re-frame/subscribe [:kiosk/media-index])
-        total (count media)
-        index (if (pos? total) (mod index total) 0)
+  (let [media     @(re-frame/subscribe [:kiosk/media])
+        index     @(re-frame/subscribe [:kiosk/media-index])
+        expanded? @(re-frame/subscribe [:kiosk/media-expanded?])
+        total     (count media)
+        index     (if (pos? total) (mod index total) 0)
         {:keys [url caption overlay]} (get media index)]
-    [:section.media-card
+    [:section.media-card {:class (when expanded? "expanded")
+                          :style {"--media-k" media-expansion}}
      [:div.media-window
       (when url
         ;; Keyed by item, so a video stops when the visitor moves on.
         ^{:key url}
         [:div.media-item
          (if (video? url)
-           [media-video url]
-           [:img {:src url :alt (or caption "")}])])]
+           [media-video url expanded?]
+           [:img {:src      url
+                  :alt      (or caption "")
+                  :class    (when-not expanded? "expandable")
+                  :on-click #(when-not expanded? (re-frame/dispatch [:kiosk.media/expand]))}])])
+      (when url
+        [:button.media-expand
+         {:aria-label (if expanded? "Make smaller" "Make bigger")
+          :on-click   #(re-frame/dispatch [(if expanded? :kiosk.media/shrink :kiosk.media/expand)])}
+         [b/icon {:icon (if expanded? "minimize" "maximize")}]])]
      [:div.media-caption
       (when url
         ^{:key url}
@@ -362,6 +412,13 @@
            [:div.media-count (inc index) " / " total])
          [:button.media-next {:aria-label "Next"
                               :on-click   #(re-frame/dispatch [:kiosk.media/select (mod (inc index) total)])} "›"]])]]))
+
+(defn- media-scrim
+  "While the media card is expanded: over the map, under the cards, so a tap
+  on the map only shrinks the card (it doesn't pan, zoom or ask for features)."
+  []
+  (when @(re-frame/subscribe [:kiosk/media-expanded?])
+    [:div.media-scrim {:on-click #(re-frame/dispatch [:kiosk.media/shrink])}]))
 
 ;;; Legends: the step's layers' keys, beside the story card. Drawn here rather
 ;;; than with Seamap's `legend-display`, to size them in design units.
@@ -542,6 +599,7 @@
           [map-component]]
          [views/loading-display]
          [panel-morph @morph]
+         [media-scrim]
          (case now
            ;; Keyed, so a feature's card fades in over the panel as a story's
            ;; does, and the list's back again.

@@ -20,6 +20,9 @@
 .tmag-kiosk {
     // 1px of the 1920x1080 design, scaled to fit the window: 2px on the table.
     --kiosk-u: min(100vw / 1920, 100vh / 1080);
+    // The page's design unit, for where an element scales its own `--kiosk-u`
+    // (the expanded media card) but places itself on the page's.
+    --kiosk-root-u: var(--kiosk-u);
     --kiosk-ink: #102c38;
     --kiosk-muted: #52717d;
     --kiosk-purple: #6d267f;
@@ -568,8 +571,9 @@
     // easy reach.
     .media-card {
         // The zoom control: two u(60) buttons and the gap between them. Reset
-        // map above it fits below the card as it is.
-        --kiosk-left-controls-h: calc(var(--kiosk-bezel-h) + 2 * var(--kiosk-gutter) + #{u(132)});
+        // map above it fits below the card as it is, and as it's expanded.
+        // In the page's units, as an expanded card scales its own.
+        --kiosk-left-controls-h: calc(var(--kiosk-bezel-h) + 2 * var(--kiosk-gutter) + 132 * var(--kiosk-root-u));
 
         position: absolute;
         z-index: 20;
@@ -585,6 +589,44 @@
         background: #081f2a;
         box-shadow: $card-shadow;
         transform: translateY(-50%);
+        // It grows and shrinks about the middle of its left edge (see
+        // `views/animate-media!`).
+        transform-origin: left center;
+
+        // Expanded by the visitor (`views/media-card`): the same card,
+        // `--media-k` times the size, everything in it included, so the growth
+        // is an exact scale. Its left edge and vertical centre stay put.
+        &.expanded {
+            --kiosk-u: calc(var(--kiosk-root-u) * var(--media-k));
+            width: calc(var(--kiosk-story-card-w) * var(--media-k));
+        }
+        .expandable { cursor: zoom-in; }
+    }
+    // Expand or shrink the card: the window's top-right corner, over the item.
+    .media-expand {
+        position: absolute;
+        z-index: 1;
+        top: u(8);
+        right: u(8);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: u(48);
+        height: u(48);
+        padding: 0;
+        border: u(2) solid rgba(255, 255, 255, .5);
+        border-radius: 50%;
+        background: rgba(4, 20, 28, .62);
+        cursor: pointer;
+
+        svg { width: u(22); height: u(22); }
+        &:active { transform: scale(.94); }
+    }
+    // While the card is expanded: catches taps on the map, under the cards.
+    .media-scrim {
+        position: absolute;
+        z-index: 19;
+        inset: 0;
     }
     // The card stays for the whole story; its contents fade in at each landing
     // and each change of item.

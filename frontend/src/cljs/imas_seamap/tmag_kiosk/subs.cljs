@@ -67,6 +67,11 @@
 (defn media-index [db _]
   (get-in db [:kiosk :media-index] 0))
 
+(defn media-expanded?
+  "Whether the visitor has expanded the media card (see `events/expand-media`)."
+  [db _]
+  (boolean (get-in db [:kiosk :media-expanded?])))
+
 (defn media-markers
   "The map's media markers: those of the step whose map is showing, which
   lags the story card by a flight; `:selected` is the item in the media card,

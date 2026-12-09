@@ -118,7 +118,11 @@ what's still open. Keep it current: update it in the same change as the code it 
 
 ### Layout
 
-- Panels never change size. The story list has the story card's height and right edge, at
+- Changes to the layout come from a visitor's action, and are predictable: a panel can change
+  size or move when the visitor does something that clearly asks for it, never on its own
+  (eg because content arrived or is longer). It's judged by what the visitor sees, not by
+  how it's built: an overlay growing out of a panel is that panel changing size.
+  The story list has the story card's height and right edge, at
   twice its width, and fits 8 stories without scrolling: two columns of four cards. Five or
   six stories (6 expected at first) fill three rows instead, so the list has no empty strip.
   Four or fewer are one column, at the story card's width (exactly its box); three fill it,
@@ -167,8 +171,26 @@ what's still open. Keep it current: update it in the same change as the code it 
   story card's width, so it morphs the same way to and from the list (`panel-morph-step`).
 - The media card is 16:9, the shape of most media, above a caption strip (two lines) and a
   row for its controls. Items are laid over the window, so no photo can resize the card.
-- Videos use the kiosk's own controls (big play button; play/pause, seek, time, mute), sized
+- Videos use the kiosk's own controls (big play button; play/pause, seek, time), sized
   for touch, without the browser's download, speed and picture-in-picture options.
+- The kiosk never plays sound (the client's call): story videos are always muted, with no
+  sound control, and anything that unmutes one is undone at once. The attract video is muted
+  too.
+- The visitor can expand the media card in place (`expand-media`, `media-card`), as the
+  client asked for more room for media: by tapping a photo, or the expand icon in the
+  window's top-right corner (a video's tap plays or pauses it, so videos expand by the icon).
+  It grows from where it is, its left edge and vertical centre staying put, to 1.8 times its
+  size (`media-expansion`), over the map: at 16:9, a bit over half the map beside the story
+  card, clear of Reset map below it. Everything in it grows with it (its design unit is
+  scaled, `--media-k`), so captions and controls are larger too, and the growth (0.25 s) is
+  an exact transform scale. It shrinks back by the same icon, or a tap on the map, which
+  only shrinks it (`media-scrim`: no pan, zoom or feature query). The story card and Reset
+  map work as ever. It stays expanded between items. On a step change (Next, Back, back to
+  the intro card), a story opening, Start again or going idle it's back to its size at once,
+  not animated, so nothing extra happens as a flight sets off; Return to stories on the home
+  map does the same. A video plays as the card is expanded with it showing, or when the
+  visitor moves to it in the expanded card; shrinking the card doesn't stop it. Photos show
+  at up to about 1500 px wide on the table when expanded, so they need sources that large.
 - The zoom buttons are 60 design units, separated, for touch.
 - Zoom is continuous (`zoomSnap` 0, from the touch-sandbox project): a pinch stays where the
   fingers leave it rather than snapping to a whole level, and the buttons step a whole level
@@ -543,6 +565,10 @@ Items marked *(needs a person)* need a decision, access or hardware.
       70 ms to the first frame), and one tap in 24 dropped a frame while the map was still
       loading the step it had landed on. A tap 150 ms after landing was clean.
 - [ ] The story card changes as a flight starts.
+- [ ] The expanded media card on the table: its grow and shrink (0.25 s), and flights under
+      it. Reset map and a bookmark link aren't step changes, so it stays expanded through
+      their flights, perhaps with a video playing. Measure frames there; shrink it on those
+      too if they drop any.
 - [ ] Begin tapped the moment a story opens may find its flight still decoding (it sets off
       anyway, from coarser tiles). Measure how long the intro takes to get it ready.
 - [ ] On a cold visit the canvas gives up after 3 s if Leaflet's basemap hasn't loaded, and

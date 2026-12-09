@@ -71,6 +71,7 @@
     :kiosk/reset-map?                     tksubs/reset-map?
     :kiosk/media                          tksubs/media
     :kiosk/media-index                    tksubs/media-index
+    :kiosk/media-expanded?                tksubs/media-expanded?
     :kiosk/feature-html                   tksubs/feature-html
     :kiosk/media-markers                  tksubs/media-markers
     :kiosk/story-markers                  tksubs/story-markers
@@ -262,6 +263,8 @@
     :kiosk.step/apply-layers              [tkevents/apply-step-layers]
     :kiosk/start-again                    [tkevents/start-again]
     :kiosk.media/select                   tkevents/select-media
+    :kiosk.media/expand                   [tkevents/expand-media]
+    :kiosk.media/shrink                   [tkevents/shrink-media]
     :kiosk.step/reset-map                 [tkevents/reset-map]
     :kiosk.feature/continue               [tkevents/continue-feature]
     :kiosk.step/map-reset                 [tkevents/map-reset]
