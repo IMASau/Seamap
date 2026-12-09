@@ -102,22 +102,63 @@
   [stories]
   (<= (count stories) 4))
 
-;; The home view, where the kiosk starts and returns to: Tasmania, the marine
-;; parks around it and the inset of Macquarie Island's (south-east of Tasmania
-;; in the home layer, TMAG:HOME_AMP_boundaries), 141.8 to 159.4 E and 39 to
-;; 50.6 S, fitted with a margin into the map left of the story list and above
-;; the bezel, on the table's 3840x2160 screen. The list is twice as wide for
-;; five stories or more (`one-column?`), so that view's centre is further east.
-(def home-views
-  {:one-column {:center [-45.409 154.831] :zoom 7.25}
-   :two-column {:center [-45.409 158.716] :zoom 7.25}})
+;; The home view, where the kiosk starts and returns to, for a one-column story
+;; list. Configurable without a rebuild: Seamap's site configuration (Django
+;; admin), keyword `kiosk-home-view`, value JSON such as
+;; {"lat": -45.409, "lon": 154.831, "zoom": 7.25}, the map's centre and zoom.
+;; Read when the page loads (and the site configuration's response is cached
+;; for 15 minutes by the backend). Missing or invalid, it's this default:
+;; Tasmania, the marine parks around it and the inset of Macquarie Island's
+;; (south-east of Tasmania in the home layer, TMAG:HOME_AMP_boundaries), 141.8
+;; to 159.4 E and 39 to 50.6 S, fitted with a margin into the map left of the
+;; story list and above the bezel, on the table's 3840x2160 screen.
+(def default-home-view {:center [-45.409 154.831] :zoom 7.25})
+
+(def home-view-keyword :kiosk-home-view)
+
+;; The list is twice as wide for five stories or more (`one-column?`), so that
+;; view's centre is further east, by half the extra width: 3.885 degrees of
+;; longitude at zoom 7.25 on the table's screen, halving with each zoom level.
+(defn- two-column-view [{:keys [center zoom]}]
+  (let [[lat lon] center]
+    {:center [lat (+ lon (* 3.885 (js/Math.pow 2 (- 7.25 zoom))))] :zoom zoom}))
+
+(defn configured-home-view
+  "The home view from the site configuration (see `default-home-view`), or nil
+  if it's missing or invalid."
+  [site-configuration]
+  (when-let [value (get site-configuration home-view-keyword)]
+    (let [{:keys [lat lon zoom]} (try (js->clj (js/JSON.parse value) :keywordize-keys true)
+                                      (catch :default _ nil))]
+      (if (and (number? lat) (<= -90 lat 90) (number? lon) (number? zoom) (<= 0 zoom 20))
+        {:center [lat lon] :zoom zoom}
+        (js/console.warn "Site configuration kiosk-home-view isn't {\"lat\", \"lon\", \"zoom\"}; using the default:" value)))))
 
 (defn- home-view [db]
-  (home-views (if (one-column? (get-in db [:kiosk :stories])) :one-column :two-column)))
+  (let [view (or (configured-home-view (:site-configuration db)) default-home-view)]
+    (if (one-column? (get-in db [:kiosk :stories])) view (two-column-view view))))
+
+(defn update-site-configuration
+  "Seamap's. If it moves the home view, the map moves there at once, unless
+  it's away from home (a story, a feature, the tour), where it'll come back
+  to the new view."
+  [{:keys [db]} [_ site-configuration]]
+  (let [before (home-view db)
+        db     (assoc db :site-configuration site-configuration)
+        after  (home-view db)
+        home?  (not (or (get-in db [:kiosk :story-id]) (get-in db [:kiosk :tour])
+                        (get-in db [:kiosk :feature-html]) (get-in db [:kiosk :bookmark])))]
+    (cond-> {:db db}
+      (and (not= before after) home?)
+      (assoc :dispatch [:map/update-map-view (assoc after :instant? true)])
+
+      (and (not= before after) (get-in db [:map :leaflet-map]))
+      (assoc :kiosk.map/limits {:leaflet-map (get-in db [:map :leaflet-map]) :to after}))))
 
 ;; Where a visitor can take the map, the same at every view (see
 ;; `imas-seamap.tmag-kiosk.map.limits`): the marine parks around Tasmania and
-;; the inset of Macquarie Island's (to 159.4 E and 50.5 S; see `home-views`),
+;; the inset of Macquarie Island's (to 159.4 E and 50.5 S; see
+;; `default-home-view`),
 ;; with a margin. A step at the real Macquarie Island, outside them, stretches
 ;; them while it's shown.
 (def kiosk-limits {:bounds {:west 140.5 :south -51.5 :east 160.5 :north -37.5}})
@@ -190,7 +231,9 @@
   (let [kiosk (if (and landed-home? (get-in db [:kiosk :story-id]))
                 (:kiosk db)
                 (kiosk-reset (:kiosk db)))
-        db (merge-in db/default-db (ajax-loaded-info db))
+        ;; The site configuration is loaded once, at boot, but `ajax-loaded-info`
+        ;; doesn't keep it (it holds the home view).
+        db (assoc (merge-in db/default-db (ajax-loaded-info db)) :site-configuration (:site-configuration db))
         startup-layers (get-in db [:map :keyed-layers :startup] [])
         db (-> db
                (assoc-in [:map :active-layers] startup-layers)

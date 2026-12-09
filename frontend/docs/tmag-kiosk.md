@@ -197,11 +197,19 @@ what's still open. Keep it current: update it in the same change as the code it 
 - Zoom is continuous (`zoomSnap` 0, from the touch-sandbox project): a pinch stays where the
   fingers leave it rather than snapping to a whole level, and the buttons step a whole level
   from there. Step views that are bounds fit exactly rather than to the next whole level out.
-- The home view (`events/home-views`) is a centre and zoom for each width of story list: it
-  frames Tasmania, the marine parks around it and the inset of Macquarie Island's (141.8 to
-  159.4 E, 39 to 50.6 S) in the map left of the list, so with five stories or more (a
-  two-column list) its centre is further east. Stories loading or refreshing into the other
-  width move the map there at once, unless a story is open or the attract tour has the map.
+- The home view is a centre and zoom, configurable without a rebuild in Seamap's site
+  configuration (Django admin): keyword `kiosk-home-view`, value JSON such as
+  `{"lat": -45.409, "lon": 154.831, "zoom": 7.25}`. It's the view for a one-column story
+  list; with five stories or more (a two-column list, twice as wide) its centre is moved
+  east by half the extra width (`events/two-column-view`). Missing or invalid (a console
+  warning says so), it's `events/default-home-view`, which frames Tasmania, the marine
+  parks around it and the inset of Macquarie Island's (141.8 to 159.4 E, 39 to 50.6 S) in
+  the map left of the list. It's read as the page loads, and the backend caches the site
+  configuration for 15 minutes, so a change shows at the first reload after that. Stories
+  loading or refreshing into the other width, or the configured view arriving, move the
+  map there at once, unless a story, a feature or the attract tour has the map. The pan
+  limits (`events/kiosk-limits`) aren't configurable: a home view outside them stretches
+  them while it's shown.
   Its layers are the catalogue's `startup` keyed layers (as in Seamap): the client's home
   layer, `TMAG:HOME_AMP_boundaries` on the TMAG GeoServer
   (`https://geoserver-seamaptmag-uat.imas.utas.edu.au/geoserver/wms`), the south-east
@@ -495,9 +503,8 @@ Items marked *(needs a person)* need a decision, access or hardware.
       navigation, or `overscroll-behavior: none` on the page?
 - [ ] **Page pinch-zoom:** disabling it was planned; check it fits "default Leaflet
       interaction only".
-- [ ] **Home view:** `events/home-views` are defaults (Tasmania, its marine parks and the
-      Macquarie inset, for a one- and a two-column story list); set them by eye on the table.
-      Configurable without a rebuild? In the TMAG catalogue (being populated by the client):
+- [ ] **Home view:** set `kiosk-home-view` in the site configuration by eye on the table
+      (the default is a guess). In the TMAG catalogue (being populated by the client):
       World Ocean Base as the first basemap, and `TMAG:HOME_AMP_boundaries` as the
       `startup` keyed layer.
 - [ ] **Start exploring during warm-up:** a visitor who taps it in the first 1–3 minutes after

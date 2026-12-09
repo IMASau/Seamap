@@ -129,7 +129,7 @@
     :initialise-layers                    [tkevents/initialise-layers]
     :loading-failed                       events/loading-failed
     :update-dynamic-pills                 events/update-dynamic-pills
-    :update-site-configuration            events/update-site-configuration
+    :update-site-configuration            [tkevents/update-site-configuration]
     :update-site-configuration/error-handler events/update-site-configuration-error-handler
     :display.outage-message/open          events/display-outage-message-open
     :help-layer/toggle                    events/help-layer-toggle
