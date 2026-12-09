@@ -529,12 +529,12 @@
 (defn layer-catalogue-node
   [{{:keys [active-ids visible-ids loading-fn expanded-fn error-fn opacity-fn rich-layer-fn]} :layer-props
     {:keys [tooltip] :as layer} :layer
-    :keys [id]}]
-  (let [active? (contains? active-ids id)
+    :keys [id]}] ; the tree node's id (a string), not the layer's
+  (let [active? (contains? active-ids (:id layer))
         {:keys [alternate-views-selected timeline-selected] :as rich-layer} (rich-layer-fn layer)
         layer-state
         {:active?    active?
-         :visible?   (contains? visible-ids id)
+         :visible?   (contains? visible-ids (:id layer))
          :loading?   (loading-fn layer)
          :expanded?  (expanded-fn layer)
          :errors?    (error-fn layer)
