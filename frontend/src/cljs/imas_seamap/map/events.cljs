@@ -923,14 +923,14 @@
                 [:ui.catalogue/select-tab :main "cat"]
                 [:ui.catalogue/catalogue-add-nodes-to-layer :main layer "cat" [:category :data_classification]]]})
 
-(defn update-preview-layer [db [_ preview-layer]]
-  ;; Small hack here: the preview-layer has round-tripped through
-  ;; React, so its values are strings again not keywords (which
-  ;; doesn't break anything, but does call spec-validation issues).
-  ;; So, re-process it before adding to the app-db
+(defn update-preview-layer
+  "Set (or clear, with nil) the layer previewed on hover in the catalogue. The
+   catalogue tree hands back only the layer id, since the node data has been
+   through React; the layer map is looked up here."
+  [db [_ preview-layer-id]]
   (assoc-in db [:map :preview-layer]
-            (when preview-layer
-              (process-layer preview-layer))))
+            (when preview-layer-id
+              (first-where #(= (:id %) preview-layer-id) (get-in db [:map :layers])))))
 
 
 (defn toggle-viewport-only [{:keys [db]} _]

@@ -230,8 +230,9 @@
                :onNodeCollapse on-close
                :onNodeExpand on-open
                :onNodeClick on-click
-               :onNodeMouseEnter #(when-let [preview-layer (get-in (js->clj % :keywordize-keys true) [:nodeData :previewLayer])]
-                                    (re-frame/dispatch [:map/update-preview-layer preview-layer]))
+               :onNodeMouseEnter (fn [^js node]
+                                   (when-let [preview-layer-id (some-> ^js (.-nodeData node) .-previewLayerId)]
+                                     (re-frame/dispatch [:map/update-preview-layer preview-layer-id])))
                :onNodeMouseLeave #(re-frame/dispatch [:map/update-preview-layer nil])}]])))
 
 (defn layer-catalogue [catid layers layer-props]

@@ -545,5 +545,5 @@
                  "catalogue-layer-node"
                  (when active? " active-layer")
                  (when (or (seq tooltip) alternate-views-selected timeline-selected) " has-tooltip"))
-     :nodeData  {:previewLayer layer}
+     :nodeData  {:previewLayerId (:id layer)} ; only the id goes through React; the hover handler looks the layer up
      :label     (reagent/as-element [layer-catalogue-header {:layer layer :layer-state layer-state}])}))
