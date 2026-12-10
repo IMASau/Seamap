@@ -28,6 +28,7 @@
 (rf/reg-sub :dbsubs.map/hidden-layers (fn [db _] (get-in db [:map :hidden-layers])))
 (rf/reg-sub :dbsubs.map/bounds (fn [db _] (get-in db [:map :bounds])))
 (rf/reg-sub :dbsubs.map/categories (fn [db _] (get-in db [:map :categories])))
+(rf/reg-sub :dbsubs.map/leaflet-map (fn [db _] (get-in db [:map :leaflet-map])))
 (rf/reg-sub :dbsubs.map/rich-layers (fn [db _] (get-in db [:map :rich-layers :rich-layers])))
 (rf/reg-sub :dbsubs.map/rich-layer-states (fn [db _] (get-in db [:map :rich-layers :states])))
 (rf/reg-sub :dbsubs.map/rich-layer-async-datas (fn [db _] (get-in db [:map :rich-layers :async-datas])))

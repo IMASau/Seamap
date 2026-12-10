@@ -926,3 +926,92 @@ input.leaflet-control-layers-selector[type="radio"] {
         max-height: calc(100vh - 2 * $floating-menu-padding);
     }
 }
+
+// ── Kiosk preview (`imas-seamap.map.kiosk-preview`, `?kiosk-preview`) ───────
+// The map laid out big enough to hold the TMAG kiosk's 3840x2160 screen and
+// scaled down to fit, in the part of its parent that Seamap's drawers leave
+// clear; the variables are set from their sizes.
+.kiosk-preview {
+    #content-wrapper { overflow: hidden; }
+
+    #map {
+        position: absolute;
+        top: 0;
+        left: var(--kiosk-preview-left, 0);
+        flex: none;
+        width: var(--kiosk-preview-map-w, 100%);
+        height: var(--kiosk-preview-map-h, 100%);
+        transform: scale(calc(1 / var(--kiosk-preview-scale, 1)));
+        transform-origin: 0 0;
+
+        // Seamap's map controls and popups at their usual size.
+        .leaflet-control, .leaflet-popup, .leaflet-tooltip { zoom: var(--kiosk-preview-scale, 1); }
+    }
+}
+
+.kiosk-preview-overlay {
+    position: absolute;
+    top: 0;
+    right: var(--kiosk-preview-right, 0);
+    bottom: 0;
+    left: var(--kiosk-preview-left, 0);
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.kiosk-preview-frame {
+    position: relative;
+    flex: none;
+    width: var(--kiosk-preview-frame-w, 0);
+    aspect-ratio: 16 / 9;
+    outline: 2px solid #6d267f;
+    // The map beyond the kiosk's screen, shaded.
+    box-shadow: 0 0 0 100vmax rgba(16, 44, 56, .35);
+    font: 600 12px/1.2 "Helvetica Neue", Arial, Helvetica, sans-serif;
+}
+
+// Below the frame, clear of Seamap's controls at the top.
+.kiosk-preview-title {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    padding: 3px 8px;
+    color: white;
+    background: #6d267f;
+    white-space: nowrap;
+}
+
+.kiosk-preview-panel {
+    position: absolute;
+    border: 2px dashed rgba(109, 38, 127, .9);
+    border-radius: 6px;
+    background: rgba(255, 254, 250, .35);
+
+    span {
+        position: absolute;
+        top: 4px;
+        left: 6px;
+        padding: 1px 5px;
+        border-radius: 3px;
+        color: white;
+        background: rgba(109, 38, 127, .9);
+        white-space: nowrap;
+    }
+}
+
+// The kiosk's map centre: the save state's.
+.kiosk-preview-centre {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 16px;
+    height: 16px;
+    transform: translate(-50%, -50%);
+    background:
+        linear-gradient(#6d267f, #6d267f) center / 2px 100% no-repeat,
+        linear-gradient(#6d267f, #6d267f) center / 100% 2px no-repeat;
+}

@@ -467,6 +467,15 @@ like the other Seamap sites:
 - **Admin page** at `app/admin/` (`seamap_admin_page`): plain Seamap on the kiosk's
   catalogue, from the same release, for setting up stories' map views. Its "Create Shareable
   URL" saves the view as a save state and copies `…#<id>`; the id is the step's shortcode.
+  Open it as `app/admin/?kiosk-preview` to frame views for the kiosk
+  (`imas-seamap.map.kiosk-preview`): the kiosk's 3840×2160 screen is outlined over the map,
+  with the story card, the media card and the centre, and the map beyond it
+  shaded. The kiosk shows a save state's centre and zoom as they are, so at the same zoom its
+  screen covers far more than a laptop's map: in preview the map is laid out big enough to
+  hold the whole screen and scaled down by CSS to fit, so saved views keep their real zoom.
+  It's fitted to the part of the map that Seamap's drawers and left toolbar leave clear, as
+  the map's centre (the one saved) must be the frame's. The outlines come from
+  `tmag-kiosk.scss`; keep `kiosk-preview.cljs` in step with its layout.
 - **Backend** (`playbook.yml`, group `data-tmag-test`): the Seamap API on the
   `IMASSeamapTMAG` database (testimasag3), at
   `https://data-seamaptmag-uat.imas.utas.edu.au/seamap/api/`. The playbook doesn't migrate
@@ -489,7 +498,8 @@ Items marked *(needs a person)* need a decision, access or hardware.
       screen, so a failed start-up is only seen after Start exploring. Acceptable with a quiet
       reload on fatal error (below)?
 - [ ] **Story-step framing:** the story card covers the right ~22% of the map, and step views
-      aren't framed around it. Solve here, or in the touch-interaction work?
+      aren't framed around it. Solve here, or in the touch-interaction work? For now the admin
+      page's kiosk preview (see Deploying) shows authors where the cards fall.
 - [ ] **Flight tuning by eye** on the release page: zoom-out (`flight/rho`), pace
       (`seconds-per-unit`, `min-duration`, `max-duration`), the mid-flight detail drop.
 - [ ] **Inertia tuning on the table:** `inertiaDeceleration`, `easeLinearity` and

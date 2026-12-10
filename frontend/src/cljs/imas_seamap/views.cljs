@@ -8,6 +8,7 @@
             [imas-seamap.blueprint :as b :refer [use-hotkeys]]
             [imas-seamap.interop.react :refer [css-transition-group css-transition container-dimensions use-memo]]
             [imas-seamap.map.views :refer [map-component]]
+            [imas-seamap.map.kiosk-preview :as kiosk-preview]
             [imas-seamap.map.layer-views :refer [layer-card layer-catalogue-node layer-control legend-display]]
             [imas-seamap.state-of-knowledge.views :refer [state-of-knowledge floating-state-of-knowledge-pill floating-boundaries-pill floating-zones-pill]]
             [imas-seamap.story-maps.views :refer [featured-maps featured-map-drawer]]
@@ -1269,9 +1270,10 @@
         legends            (re-frame/subscribe [:map.layer/visible-layers-legends])
         side-by-side-legends (re-frame/subscribe [:map.layer/visible-side-by-side-layers-legends])]
     [:div#main-wrapper.seamap ;{:on-key-down handle-keydown :on-key-up handle-keyup}
-     {:class (str (when catalogue-open? " catalogue-open") (when right-drawer-open? " right-drawer-open") (when loading? " loading") (when plot-open? " plot-open") (when is-printing? " map-printing"))}
+     {:class (str (when catalogue-open? " catalogue-open") (when right-drawer-open? " right-drawer-open") (when loading? " loading") (when plot-open? " plot-open") (when is-printing? " map-printing") (when kiosk-preview/enabled? " kiosk-preview"))}
      [:div#content-wrapper
       [map-component]
+      (when kiosk-preview/enabled? [kiosk-preview/kiosk-preview])
       [plot-component]
       [map-legends {:legends legends}]
       [map-legends {:legends side-by-side-legends :position :right}]]
