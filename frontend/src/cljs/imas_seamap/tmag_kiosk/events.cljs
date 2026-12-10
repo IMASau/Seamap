@@ -510,7 +510,9 @@
   [{:keys [db]} [_ response]]
   (let [db       (update-in db [:kiosk :save-states-requested]
                             #(reduce disj (set %) (get-in db [:kiosk :save-states-failed])))
-        stories  (->> response (map response->story) (filter (comp seq :steps)) vec)
+        ;; Stories without steps are listed too (so the home layout can be
+        ;; seen before they're written), but can't be begun (`begin-story`).
+        stories  (->> response (map response->story) vec)
         browsing (not (get-in db [:kiosk :story-id]))
         resized? (and browsing
                       (not (get-in db [:kiosk :tour]))
@@ -698,13 +700,16 @@
   the intro card from it). Separate from `begin-story`, so the flight sets off
   at the tap while the cards animate (see `views/begin!`)."
   [{:keys [db] :as cofx} event]
-  (when-not (= 0 (get-in db [:kiosk :landed-step]))
+  (when (and (seq (:steps (current-story db)))
+             (not= 0 (get-in db [:kiosk :landed-step])))
     (apply-step-view cofx event)))
 
 (defn begin-story
-  "From the intro card to the first step's card (`begin-flight` moves the map)."
+  "From the intro card to the first step's card (`begin-flight` moves the map).
+  Not for a story without steps (its Begin is disabled)."
   [db _]
-  (update db :kiosk dissoc :intro?))
+  (cond-> db
+    (seq (:steps (current-story db))) (update :kiosk dissoc :intro?)))
 
 (defn show-intro
   "Back from the first step to the intro card; the map stays put. From a

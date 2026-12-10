@@ -562,6 +562,8 @@
         color: white !important;
         background: var(--kiosk-purple);
         overflow-wrap: anywhere;
+
+        &:disabled { opacity: .45; cursor: default; transform: none; }
     }
 
     // ── Media: the step's photos and videos, in the left column ─────────────
@@ -804,7 +806,7 @@
         }
     }
 
-    .next-button:active, .home-button:active { transform: scale(.97); }
+    .next-button:active:not(:disabled), .home-button:active { transform: scale(.97); }
 
     // ── Attract screen ──────────────────────────────────────────────────────
     // A big, plain target for the first tap.

@@ -149,6 +149,9 @@ what's still open. Keep it current: update it in the same change as the code it 
   if set), with Start again and a long Begin button. The
   map stays home; Begin flies to the first step. The media card and markers belong to the
   steps. Back on the first step returns to the intro card, leaving the map there.
+- A story with no steps yet (no map links in WordPress) is still listed and opens on its
+  intro card, but its Begin is disabled. This is so the home layout can be checked before
+  every story is written.
 - On the steps, the story card's title band shows the story's picture, cropped to fill it,
   under a dark gradient, with the title in white at the bottom (legible on light pictures
   too). A story without a picture keeps the contour pattern.

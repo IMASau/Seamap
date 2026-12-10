@@ -124,7 +124,7 @@
 (defn- intro-card
   "`arriving?`: from the story list, so it fades in over `panel-morph`."
   [{:keys [arriving?]}]
-  (let [{:keys [title summary image read-time]} @(re-frame/subscribe [:kiosk/story])]
+  (let [{:keys [title summary image read-time steps]} @(re-frame/subscribe [:kiosk/story])]
     [:section.story-card.story-intro {:class (when arriving? "arriving")}
      (if image
        [:img.intro-image {:src image :alt ""}]
@@ -136,7 +136,8 @@
         [:p.intro-read-time "Estimated read time: " read-time (if (= 1 read-time) " minute" " minutes")])]
      [:div.story-actions
       [home-button]
-      [:button.next-button {:on-click begin!} "Begin"]]]))
+      ;; A story without steps yet (being written) can be read, not begun.
+      [:button.next-button {:on-click begin! :disabled (empty? steps)} "Begin"]]]))
 
 (def ^:private safe-html
   "A tapped feature's html (from a layer's data, not the kiosk's WordPress)
