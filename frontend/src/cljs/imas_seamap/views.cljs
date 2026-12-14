@@ -1625,11 +1625,6 @@
       [render-slot (:map-overlays layout)]]
      
      (into [helper-overlay] (or (:helper-overlay layout) default-helper-overlay))
-     [welcome-dialogue]
-     (when has-outage?
-       [outage-message-dialogue])
-     (when has-settings?
-       [settings-overlay])
      [info-card]
      [download-component]
      [loading-display]
@@ -1642,7 +1637,16 @@
      (when (seq (:floating-pills layout))
        [floating-pills-slot (:floating-pills layout)])
      (when has-layer-preview?
-       [layer-preview @(re-frame/subscribe [:ui/preview-layer-url])])]))
+       [layer-preview @(re-frame/subscribe [:ui/preview-layer-url])])
+     ;; Dialogues last: Blueprint portals share a z-index and stack in mount order,
+     ;; so these must mount after the drawers to sit above them (TMA opens the
+     ;; welcome dialogue with the left drawer already open; on a narrow screen
+     ;; they overlap).
+     [welcome-dialogue]
+     (when has-outage?
+       [outage-message-dialogue])
+     (when has-settings?
+       [settings-overlay])]))
 
 ;;; =============================================================================
 ;;; Component Registration (Phase 4: Populate component registry)
