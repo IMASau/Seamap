@@ -32,7 +32,7 @@
 (s/def :map.layer/name string?)
 (s/def :map.layer/server_url string?)
 (s/def :map.layer/legend_url (s/nilable string?))
-(s/def :map.layer/layer_name string?)
+(s/def :map.layer/layer_name (s/nilable string?)) ; not all formats have a layer-name
 (s/def :map.layer/detail_layer (s/nilable string?))
 (s/def :map.layer/category :map.category/name)
 (s/def :map.layer.bounding_box/west  float?)
@@ -184,7 +184,7 @@
   (s/keys :req-un [:map.rich-layers.rich-layer.alternate-view/layer
                    :map.rich-layers.rich-layer.alternate-view/sort_key]))
 (s/def :map.rich-layers.rich-layer/alternate-views
-  (s/coll-of :map.rich-layers.rich-layer/alternate-views :kind vector?))
+  (s/coll-of :map.rich-layers.rich-layer/alternate-view :kind vector?))
 (s/def :map.rich-layers.rich-layer.timeline1/layer :map.layer/id)
 (s/def :map.rich-layers.rich-layer.timeline1/value number?)
 (s/def :map.rich-layers.rich-layer.timeline1/label string?)
@@ -231,8 +231,9 @@
 
 ; Rich layer state
 (s/def :map.rich-layers.state/tab string?)
-(s/def :map.rich-layers.state/alternate-views-selected :map.rich-layers.rich-layer.alternate-view/layer)
-(s/def :map.rich-layers.state/timeline-selected :map.rich-layers.rich-layer.timeline1/layer)
+(s/def :map.rich-layers.state/alternate-views-selected (s/nilable :map.rich-layers.rich-layer.alternate-view/layer))
+(s/def :map.rich-layers.state/timeline-selected (s/nilable :map.rich-layers.rich-layer.timeline1/layer))
+(s/def :map.rich-layers.state/side-by-side-views-selected-id (s/nilable :map.layer/id))
 (s/def :map.rich-layers.state.control/value
   (s/or :multi-dropdown (s/coll-of (s/or :string string? :number number?) :kind vector?)
         :default        (s/nilable (s/or :string string? :number number?))))
@@ -240,13 +241,14 @@
   (s/keys :opt-un [:map.rich-layers.state.control/value]))
 (s/def :map.rich-layers.state/controls
   (s/map-of :map.rich-layers.rich-layer.control/cql-property :map.rich-layers.state/control))
-(s/def :map.rich-layers.state/split-layer-range-value number?)
+; Every key is written independently by the handlers (eg selecting a tab creates
+; {:tab ...}; clearing a selection stores nil), so none is required.
 (s/def :map.rich-layers/state
-  (s/keys :req-un [:map.rich-layers.state/tab
+  (s/keys :opt-un [:map.rich-layers.state/tab
                    :map.rich-layers.state/alternate-views-selected
                    :map.rich-layers.state/timeline-selected
-                   :map.rich-layers.state/controls
-                   :map.rich-layers.state/split-layer-range-value]))
+                   :map.rich-layers.state/side-by-side-views-selected-id
+                   :map.rich-layers.state/controls]))
 (s/def :map.rich-layers/states
   (s/map-of :map.rich-layers.rich-layer/id :map.rich-layers/state))
 
@@ -262,8 +264,9 @@
   (s/map-of :map.rich-layers.rich-layer.control/cql-property :map.rich-layers.state.control/value))
 (s/def :map.rich-layers.async-data/filter-combinations
   (s/coll-of :map.rich-layers.async-data/filter-combination :kind vector?))
+; :controls is only written when the harvest returned values
 (s/def :map.rich-layers/async-data
-  (s/keys :req-un [:map.rich-layers.async-data/controls
+  (s/keys :opt-un [:map.rich-layers.async-data/controls
                    :map.rich-layers.async-data/filter-combinations]))
 (s/def :map.rich-layers/async-datas
   (s/map-of :map.rich-layers.rich-layer/id :map.rich-layers/async-data))
@@ -307,11 +310,13 @@
                    :map/rich-layers]))
 
 (s/def :layer/loading-state #{:map.layer/loading :map.layer/loaded})
-(s/def :map.state/error-count (s/map-of :map/layer integer?))
-(s/def :map.state/tile-count (s/map-of :map/layer integer?))
-(s/def :map.state/legend-shown (s/coll-of :map/layer :kind set?))
-(s/def :map.state/loading-state (s/map-of :map/layer :layer/loading-state))
-(s/def :map.state/opacity (s/map-of :map/layer (s/int-in 0 100)))
+;; Keyed by layer id. Tile state (loading, tile and error counts) is keyed by the
+;; *displayed* layer's id, which the subs map back to catalogue layers.
+(s/def :map.state/error-count (s/map-of :map.layer/id integer?))
+(s/def :map.state/tile-count (s/map-of :map.layer/id integer?))
+(s/def :map.state/legend-shown (s/coll-of :map.layer/id :kind set?))
+(s/def :map.state/loading-state (s/map-of :map.layer/id :layer/loading-state))
+(s/def :map.state/opacity (s/map-of :map.layer/id (s/int-in 0 101)))
 (s/def ::layer-state (s/keys :opt-un [:map.state/loading-state
                                       :map.state/error-count
                                       :map.state/tile-count
@@ -339,7 +344,7 @@
 
 ;;; Site Configuration
 (s/def ::site-configuration
-  (s/map-of keyword? string?))
+  (s/map-of keyword? (s/nilable string?)))
 
 ;;; display
 (s/def :display.mouse-pos/x number?)
@@ -397,11 +402,11 @@
 
 (s/def :state-of-knowledge.boundaries/active-boundary-layer (s/nilable :map/layer))
 
-(s/def :state-of-knowledge.boundaries.amp/active-network map?)
-(s/def :state-of-knowledge.boundaries.amp/active-park map?)
-(s/def :state-of-knowledge.boundaries.amp/active-zone map?)
-(s/def :state-of-knowledge.boundaries.amp/active-zone-iucn map?)
-(s/def :state-of-knowledge.boundaries.amp/active-zone-id map?)
+(s/def :state-of-knowledge.boundaries.amp/active-network (s/nilable map?))
+(s/def :state-of-knowledge.boundaries.amp/active-park (s/nilable map?))
+(s/def :state-of-knowledge.boundaries.amp/active-zone (s/nilable map?))
+(s/def :state-of-knowledge.boundaries.amp/active-zone-iucn (s/nilable map?))
+(s/def :state-of-knowledge.boundaries.amp/active-zone-id (s/nilable map?))
 
 (s/def :state-of-knowledge.boundaries/amp
   (s/keys :req-un [:state-of-knowledge.boundaries.amp/active-network
@@ -410,22 +415,24 @@
                    :state-of-knowledge.boundaries.amp/active-zone-iucn
                    :state-of-knowledge.boundaries.amp/active-zone-id]))
 
-(s/def :state-of-knowledge.boundaries.imcra/active-provincial-bioregion map?)
-(s/def :state-of-knowledge.boundaries.imcra/active-mesoscale-bioregion map?)
+(s/def :state-of-knowledge.boundaries.imcra/active-provincial-bioregion (s/nilable map?))
+(s/def :state-of-knowledge.boundaries.imcra/active-mesoscale-bioregion (s/nilable map?))
 
 (s/def :state-of-knowledge.boundaries/imcra
   (s/keys :req-un [:state-of-knowledge.boundaries.imcra/active-provincial-bioregion
                    :state-of-knowledge.boundaries.imcra/active-mesoscale-bioregion]))
 
-(s/def :state-of-knowledge.boundaries.meow/active-realm map?)
-(s/def :state-of-knowledge.boundaries.meow/active-province map?)
-(s/def :state-of-knowledge.boundaries.meow/active-ecoregion map?)
+(s/def :state-of-knowledge.boundaries.meow/active-realm (s/nilable map?))
+(s/def :state-of-knowledge.boundaries.meow/active-province (s/nilable map?))
+(s/def :state-of-knowledge.boundaries.meow/active-ecoregion (s/nilable map?))
 
 (s/def :state-of-knowledge.boundaries/meow
   (s/keys :req-un [:state-of-knowledge.boundaries.meow/active-realm
                    :state-of-knowledge.boundaries.meow/active-province
                    :state-of-knowledge.boundaries.meow/active-ecoregion]))
 
+;;; TODO: each of the amp/imcra/meow boundaries don't currently
+;;; specify the :boundaries key they each have.
 (s/def :state-of-knowledge/boundaries
   (s/keys :req-un [:state-of-knowledge.boundaries/active-boundary
                    :state-of-knowledge.boundaries/active-boundary-layer
@@ -457,7 +464,7 @@
 (s/def :state-of-knowledge.statistics.bathymetry.result/mapped_percentage (s/nilable number?))
 (s/def :state-of-knowledge.statistics.bathymetry.result/total_percentage number?)
 (s/def :state-of-knowledge.statistics.bathymetry/result
-  (s/keys :req-un [:state-of-knowledge.statistics.bathymetry.result/category
+  (s/keys :req-un [:state-of-knowledge.statistics.bathymetry.result/resolution
                    :state-of-knowledge.statistics.bathymetry.result/rank
                    :state-of-knowledge.statistics.bathymetry.result/area
                    :state-of-knowledge.statistics.bathymetry.result/mapped_percentage
@@ -539,7 +546,8 @@
 (s/def :state-of-knowledge/open? boolean?)
 (s/def ::state-of-knowledge
   (s/keys :req-un [:state-of-knowledge/boundaries
-                   :state-of-knowledge/statistics]))
+                   :state-of-knowledge/statistics]
+          :opt-un [:state-of-knowledge/region-reports]))
 
 
 ;; story-maps

@@ -3,7 +3,7 @@
 ;;; Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 (ns imas-seamap.tas-marine-atlas.subs
   (:require [imas-seamap.utils :refer [ids->layers]]
-            [imas-seamap.map.utils :refer [rich-layer-children->parents]]
+            [imas-seamap.map.rich-layers :refer [rich-layer-children->parents]]
             #_[debux.cs.core :refer [dbg] :include-macros true]))
 
 (defn data-in-region [db _]

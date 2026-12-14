@@ -8,7 +8,7 @@
             [imas-seamap.blueprint :as b]
             [imas-seamap.utils :refer [create-shadow-dom-element format-number] :include-macros true]
             [imas-seamap.map.subs :as msubs]
-            [imas-seamap.map.utils :refer [bounds->geojson map->bounds bounds->map]]
+            [imas-seamap.map.utils :refer [bounds->geojson map->bounds bounds->map leaflet-props mouseevent->coords]]
             [imas-seamap.interop.leaflet :as leaflet]
             ["esri-leaflet-renderers"]
             #_[debux.cs.core :refer [dbg] :include-macros true]))
@@ -425,7 +425,8 @@
       (:layers active-base-layer))]))
 
 (defn catalogue-layers [{:keys [map-id]}]
-  (let [{:keys [visible-layers rich-layers-by-layer-id]} @(re-frame/subscribe [:map/layers])
+  (let [visible-layers              @(re-frame/subscribe [::msubs/visible-layers])
+        rich-layers-by-layer-id     @(re-frame/subscribe [::msubs/rich-layers-by-layer-id])
         rich-layer-fn               #(get rich-layers-by-layer-id (:id %))
         opacities                   @(re-frame/subscribe [::msubs/layer-opacities])
         cql-filters                 @(re-frame/subscribe [::msubs/cql-filters])
@@ -438,12 +439,15 @@
                                                            [:map.layer/displayed-layers-lookup map-id]
                                                            [:map.layer/displayed-layers-lookup]))
         {:keys [active-base-layer]} @(re-frame/subscribe [:map/base-layers])
-        boundary-filter             @(re-frame/subscribe [:sok/boundary-layer-filter])]
+        ;; Only subscribe to boundary-filter if state-of-knowledge feature is enabled
+        has-sok?                    @(re-frame/subscribe [:feature/enabled? :feature/state-of-knowledge])
+        boundary-filter             (when has-sok?
+                                      @(re-frame/subscribe [:sok/boundary-layer-filter]))]
     [:<>
      (map-indexed
       (fn [i layer]
         (let [rich-layer (rich-layer-fn layer)
-              {:keys [id server_url layer_name] :as displayed-layer} (get displayed-layers-lookup layer)
+              {:keys [id server_url layer_name] :as displayed-layer} (get displayed-layers-lookup (:id layer))
               z-index (+ i 1 (count (:layers active-base-layer)))]
           ;; If there's a visible split layer (i.e. side-by-side comparison), then we want to
           ;; display two panes (left and right) for the two layers, and the side-by-side
@@ -472,29 +476,80 @@
                   :cql-filter      (cql-filter-fn layer)}]]))]))
       visible-layers)]))
 
-(defn map-component []
-  (let [{:keys [center zoom bounds]}                @(re-frame/subscribe [:map/props])
-        feature-info                                @(re-frame/subscribe [:map.feature/info])
+(defn- with-map-id
+  "Add map-id to a subscription query only when there is one, so the single-map
+   case shares its cached subscription with the query's other consumers."
+  [query map-id]
+  (if map-id (conj query map-id) query))
+
+(defn time-dimension-slider
+  "Leaflet time-dimension control (the time slider) for the map identified by
+   map-id (nil for the main map, :map-2 for the second of a side-by-side pair).
+
+   Only mounted when :feature/time-dimension is enabled, because the :map.time/*
+   subscriptions it needs are only registered by those deployments."
+  [map-id]
+  (when @(re-frame/subscribe [:map.time/show-time-slider?])
+    [:f> leaflet/time-dimension-control
+     {:time-dimension
+      {:ref #(re-frame/dispatch [:map.time/time-dimension-ref % map-id])
+       :defaultTime @(re-frame/subscribe (with-map-id [:map.time/current-time] map-id))}
+      :ref #(re-frame/dispatch [:map.time/time-dimension-control-ref % map-id])
+      :auto-play false
+      :playerOptions
+      {:buffer 10
+       :transitionTime 500
+       :startOver true}}]))
+
+(def default-map-controls
+  "Leaflet controls on the map unless the deployment's [:layout :map-controls]
+   says otherwise. Entries are a keyword, or [keyword opts] to override options
+   such as :position."
+  [:coordinates :scale-factor :scale])
+
+(defn- map-control [entry]
+  (let [[k opts] (if (vector? entry) entry [entry {}])]
+    (case k
+      :coordinates  [leaflet/coordinates-control
+                     (merge {:decimals 2
+                             :labelTemplateLat "{y}"
+                             :labelTemplateLng "{x}"
+                             :useLatLngOrder   true
+                             :enableUserInput  false}
+                            opts)]
+      :scale-factor [leaflet/scale-factor-control (merge {:position "bottomright"} opts)]
+      :scale        [leaflet/scale-control (merge {:position "bottomright"} opts)]
+      (do (js/console.error "Unknown map control" (str k)) nil))))
+
+(defn- map-container-props
+  "Leaflet options every map container gets, from the deployment's map settings
+   in app-db (see the :map section of imas-seamap.config.deployments)."
+  [{:keys [crs min-zoom max-zoom max-bounds]}]
+  (merge
+   {:crs                  (if crs
+                            (leaflet/crs-from-keyword crs)
+                            leaflet/crs-epsg3857)
+    :preferCanvas         true
+    :zoomControl          true
+    :minZoom              (or min-zoom 2)
+    :keyboard             false  ; handled externally
+    :close-popup-on-click false} ; We'll handle that ourselves
+   (when max-zoom {:maxZoom max-zoom}) ; e.g. Antarctica's polar CRS only defines resolutions up to 15 (ISA-657)
+   (when max-bounds {:maxBounds (map->bounds max-bounds) :maxBoundsViscosity 1.0}))) ; e.g. NHAT is confined to Tasmania
+
+(defn- map-contents
+  "Everything inside a map container: the layers, drawing overlays, controls,
+   time slider, tooltip and popup. map-id is nil for the main map and :map-2 for
+   the second of a side-by-side pair, which has its own displayed layers,
+   feature info and time."
+  [{:keys [map-id map-controls time-dimension?]}]
+  (let [feature-info                                @(re-frame/subscribe (with-map-id [:map.feature/info] map-id))
         {:keys [query mouse-loc] :as transect-info} @(re-frame/subscribe [:transect/info])
         {:keys [region] :as region-info}            @(re-frame/subscribe [:map.layer.selection/info])]
-    [leaflet/map-container
-     (merge
-      {:id                   "map"
-       :crs                  leaflet/crs-epsg3857
-       :preferCanvas         true
-       :use-fly-to           false
-       :center               center
-       :zoom                 zoom
-       :zoomControl          true
-       :minZoom              2
-       :keyboard             false ; handled externally
-       :close-popup-on-click false ; We'll handle that ourselves
-       :ref                  #(when % (re-frame/dispatch [:map/update-leaflet-map %]))} ; obtain a reference to the leaflet map in re-frame state, so we can call leaflet map methods from anywhere in the app
-      (when (seq bounds) {:bounds (map->bounds bounds)}))
-    
+    [:<>
      [basemap-layers]
-     [catalogue-layers]
-    
+     [catalogue-layers {:map-id map-id}]
+
      (when query
        [leaflet/geojson-layer {:data (clj->js query)}])
      (when region
@@ -506,21 +561,129 @@
                                :color       "#3f8ffa"
                                :opacity     1
                                :fillOpacity 1}])
-    
+
      (when (:drawing? transect-info)
        [draw-transect-control])
      (when (:selecting? region-info)
        [draw-region-control])
-    
-     [leaflet/coordinates-control
-      {:decimals 2
-       :labelTemplateLat "{y}"
-       :labelTemplateLng "{x}"
-       :useLatLngOrder   true
-       :enableUserInput  false}]
-     [leaflet/scale-factor-control {:position "bottomright"}]
-     [leaflet/scale-control {:position "bottomright"}]
-    
-     [distance-tooltip]
-    
+
+     (into [:<>] (map map-control map-controls))
+
+     (when time-dimension?
+       [time-dimension-slider map-id])
+
+     (when-not map-id
+       [distance-tooltip])
+
      [popup feature-info]]))
+
+(defn- single-map
+  "One map, filling the content area."
+  [{:keys [map-controls time-dimension?]}]
+  (let [{:keys [center zoom bounds] :as map-props} @(re-frame/subscribe [:map/props])]
+    [leaflet/map-container
+     (merge
+      (map-container-props map-props)
+      {:id         "map"
+       :use-fly-to false
+       :center     center
+       :zoom       zoom
+       :ref        #(when % (re-frame/dispatch [:map/update-leaflet-map %]))} ; obtain a reference to the leaflet map in re-frame state, so we can call leaflet map methods from anywhere in the app
+      (when (seq bounds) {:bounds (map->bounds bounds)}))
+     [map-contents {:map-controls map-controls :time-dimension? time-dimension?}]]))
+
+(defn- side-by-side-divider
+  "Vertical divider that can be dragged left and right to adjust the split ratio of
+   the maps.
+
+   Styling is based on the divider from the Leaflet Side-by-Side library (though
+   otherwise has nothing to do with that library).
+
+   Visible only when side-by-side mode is active. This is consistent with the
+   behaviour of \"map B\" of the side-by-side view, which is done so we aren't
+   removing and re-adding maps from the DOM."
+  []
+  (let [split-ratio          @(re-frame/subscribe [:ui.side-by-side/split-ratio])
+        side-by-side-active? @(re-frame/subscribe [:ui.side-by-side/active?])]
+    [:div.leaflet-sbs
+     {:style {:display (if side-by-side-active? "block" "none")}}
+     [:div.leaflet-sbs-divider
+      {:style {:left (str split-ratio "%")}}]
+     [:input.leaflet-sbs-range
+      {:type "range"
+       :min 0
+       :max 100
+       :value split-ratio
+       :step "any"
+       :on-input #(re-frame/dispatch [:ui.side-by-side/split-ratio (js/parseFloat (.. % -target -value))])
+       :style {:position "absolute" :left "-20px" :width "calc(100% + 40px)"}}]]))
+
+(defn- side-by-side-maps
+  "Two maps with a draggable divider (:feature/side-by-side-maps). The second
+   map (:map-2) is always mounted but only shown, and kept in sync with the first
+   (leaflet.sync), while side-by-side mode is active; its layers, feature info
+   and time are its own (independent-map state)."
+  [_opts]
+  (let [map-a        (reagent/atom nil)
+        map-b        (reagent/atom nil)
+        active?      (re-frame/subscribe [:ui.side-by-side/active?])
+        split-ratio  (re-frame/subscribe [:ui.side-by-side/split-ratio])
+        sync-tracker (reagent/track!
+                      #(when (and @map-a @map-b)
+                         (if @active?
+                           (do (.sync @map-a @map-b) (.sync @map-b @map-a))
+                           (do (.unsync @map-a @map-b) (.unsync @map-b @map-a)))))
+        size-tracker (reagent/track!
+                      (fn []
+                        @split-ratio ; re-render when split ratio changes
+                        @active?     ; re-render when side-by-side mode is toggled
+                        (when @map-a (.invalidateSize @map-a))
+                        (when @map-b (.invalidateSize @map-b))))]
+    (reagent/create-class
+     {:display-name "side-by-side-maps"
+      :component-will-unmount
+      (fn [_]
+        (reagent/dispose! sync-tracker)
+        (reagent/dispose! size-tracker))
+      :reagent-render
+      (fn [{:keys [map-controls time-dimension?]}]
+        (let [{:keys [center zoom bounds] :as map-props} @(re-frame/subscribe [:map/props])
+              active?                                    @active?
+              split-ratio                                @split-ratio]
+          [:div
+           {:style {:display "flex" :height "100vh"}}
+           [side-by-side-divider]
+           [:div {:style {:height "100%" :width (if active? (str split-ratio "%") "100%")}}
+            [leaflet/map-container
+             (merge
+              (map-container-props map-props)
+              {:style      {:height "100%"}
+               :use-fly-to false
+               :center     center
+               :zoom       zoom
+               :ref        #(do (reset! map-a %) (when % (re-frame/dispatch [:map/update-leaflet-map %])))} ; obtain a reference to the leaflet map in re-frame state, so we can call leaflet map methods from anywhere in the app
+              (when (seq bounds) {:bounds (map->bounds bounds)}))
+             [map-contents {:map-controls map-controls :time-dimension? time-dimension?}]]]
+
+           [:div.side-by-side-map-2
+            {:style {:height "100%" :width (str (- 100 split-ratio) "%") :display (if active? "block" "none")}}
+            [leaflet/map-container
+             (merge
+              (map-container-props map-props)
+              {:style {:height "100%"}
+               :ref   (fn [leaflet-map]
+                        (when (and leaflet-map (not= leaflet-map @map-b))
+                          (reset! map-b leaflet-map)
+                          (.on leaflet-map "click" #(re-frame/dispatch [:map/clicked (leaflet-props %) (mouseevent->coords %)]))))})
+             [map-contents {:map-id :map-2 :map-controls map-controls :time-dimension? time-dimension?}]]]]))})))
+
+(defn map-component
+  "The deployment's map: two synchronised maps with a divider when
+   :feature/side-by-side-maps is enabled, otherwise one. Both read the CRS, zoom
+   limits and max bounds from the deployment's map config via :map/props."
+  []
+  (let [opts {:map-controls    (or (:map-controls @(re-frame/subscribe [:layout/config])) default-map-controls)
+              :time-dimension? @(re-frame/subscribe [:feature/enabled? :feature/time-dimension])}]
+    (if @(re-frame/subscribe [:feature/enabled? :feature/side-by-side-maps])
+      [side-by-side-maps opts]
+      [single-map opts])))

@@ -62,6 +62,30 @@ Not yet done (the substance of this plan):
 > whole-map equality tests throughout. Remaining tidy-up: migrate view sites off
 > the `:map/layers` facade to the narrow subs they use, then delete the facade;
 > id-key the db layer-state; then revisit augmented layers.
+>
+> **December 2026:** the rich-layer logic (ctx, enhancement, ingestion and the
+> user-interaction event handlers) moved out of `map/utils.cljs` into
+> `imas-seamap.map.rich-layers`, a namespace with no browser dependencies so it
+> is unit-tested in node. The occasion was the "branch resolution" enhancement
+> (an alternate view's own record supplies its timeline, controls and
+> side-by-side views; see `rich-layers-configuration.md`, "Branches"), which
+> replaced the one-off timeline override with `resolve-branch` and a `:sources`
+> map on the enhanced rich layer. `enhance-rich-layer` now also accepts an
+> already-enhanced rich layer (it restarts from the raw record), closing the
+> trap of handlers re-enhancing what views handed them.
+>
+> With the enhanced rich layer now an explicit description of what is on
+> screen and where each part came from, **augmented layers is dropped** from
+> the plan: the lookup by id is cheap and the structure is already clear.
+> Still outstanding, in order: (1) ~~retire the `:map/layers` facade~~ done
+> 2026-12-08 (its 13 subscriber sites use the narrow subs directly); (2) ~~make `:dynamic-pills`
+> a signal-graph sub~~ done 2026-12-08 (it was the last raw-db sub running
+> `db->ctx` on every app-db change); (3) ~~id-key `:layer-state` and the
+> displayed-layers lookup~~ done 2026-12-09: the five `:layer-state` maps, the
+> displayed-layers lookup (and so the resolver contract, changed while NHAT's
+> was the only resolver) and the catalogue's active/visible membership tests
+> are keyed by layer id. `:active-layers` and `:hidden-layers` still hold layer
+> maps, since ordering is part of their meaning.
 
 ## Key observations driving the ordering
 

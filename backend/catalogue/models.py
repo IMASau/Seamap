@@ -313,20 +313,20 @@ class Layer(models.Model):
         ]
 
         value_combinations = [
-            dict(y) for y in set(
+            dict(y) for y in {
                 tuple(x.items())
                 for x in features_cql_properties
-            )
+            }
         ]
 
         values = [
             {
                 'cql_property': cql_property,
                 'values': sorted(
-                    set(
+                    {
                         value_combination[cql_property]
                         for value_combination in value_combinations
-                    ),
+                    },
                     key=lambda x: (x is None, x)
                 )
             }

@@ -1,4 +1,4 @@
-{:source-paths ["src/cljs" "src/gen" "src/thirdparty"]
+{:source-paths ["src/cljs" "src/gen" "src/thirdparty" "test/cljs"]
 
  :dependencies [[binaryage/devtools              "1.0.7"]
                 [cljs-ajax/cljs-ajax             "0.5.5"]
@@ -17,17 +17,13 @@
  :nrepl    {:port 8777}
  :dev-http {3451 "resources/public"}
 
+ ;; One entry point for every deployment: the page passes the deployment id to imas-seamap.core/init.
  :builds {:dev {:target           :browser
                 :output-dir       "resources/public/js/"
                 :asset-path       "js"
                 :closure-defines  {goog.DEBUG                            true
                                    "re_frame.trace.trace_enabled_QMARK_" true}
-                :modules          {:app {:entries [imas-seamap.core
-                                                   imas-seamap.futuresofseafood.core
-                                                   imas-seamap.seamap-antarctica.core
-                                                   imas-seamap.tas-marine-atlas.core
-                                                   imas-seamap.natural-hazards-atlas.core
-                                                   imas-seamap.tmag-kiosk.core]}}
+                :modules          {:app {:entries [imas-seamap.core]}}
                 :compiler-options {:pretty-print true}
                 :devtools
                 {:preloads         [devtools.preload
@@ -40,12 +36,12 @@
                 :asset-path        "js"
                 :module-hash-names true
                 :build-options     {:manifest-name "manifest.json"}
-                :modules           {:app {:entries [imas-seamap.core
-                                                    imas-seamap.futuresofseafood.core
-                                                    imas-seamap.seamap-antarctica.core
-                                                    imas-seamap.tas-marine-atlas.core
-                                                    imas-seamap.natural-hazards-atlas.core
-                                                    imas-seamap.tmag-kiosk.core]}}}
+                :modules           {:app {:entries [imas-seamap.core]}}}
+
+          ;; Unit tests: `npx shadow-cljs compile test && node out/test.js`
+          :test {:target    :node-test
+                 :output-to "out/test.js"
+                 :ns-regexp "-test$"}
 
           :mindev {:target            :browser
                    :output-dir        "resources/public/js/"
@@ -53,11 +49,6 @@
                    :closure-defines   {goog.DEBUG false}
                    :module-hash-names true
                    :build-options     {:manifest-name "manifest.json"}
-                   :modules           {:app {:entries [imas-seamap.core
-                                                       imas-seamap.futuresofseafood.core
-                                                       imas-seamap.seamap-antarctica.core
-                                                       imas-seamap.tas-marine-atlas.core
-                                                       imas-seamap.natural-hazards-atlas.core
-                                                       imas-seamap.tmag-kiosk.core]}}
+                   :modules           {:app {:entries [imas-seamap.core]}}
                    :compiler-options  {:pseudo-names true
                                        :source-map   true}}}}

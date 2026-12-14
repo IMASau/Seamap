@@ -37,6 +37,13 @@ The `dynamic-pills` subscription creates new collections on every evaluation:
 
 **Impact:** Any component using `@(re-frame/subscribe [:dynamic-pills])` re-renders on every db change, not just when dynamic-pills data changes.
 
+> **Resolved 2026-12-08.** `:dynamic-pills` is now a signal-graph sub over the
+> pill config/state/async-data, the open pill, the active layers and the
+> pre-enhanced rich layers (`::rich-layers-by-layer-id`), so it only recomputes
+> when one of those changes, and `->dynamic-pill` no longer re-enhances rich
+> layers per active layer. (Fresh collections per recompute are fine in
+> re-frame, which compares by value; the real cost was the raw-db signal.)
+
 ---
 
 ### 2. Inline Functions in Subscriptions

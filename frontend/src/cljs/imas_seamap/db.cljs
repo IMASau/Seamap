@@ -9,6 +9,7 @@
                      :initial-bounds? true
                      :size            {}
                      :zoom            4
+                     :crs             :epsg-3857     ; Default CRS (can be overridden by deployment config)
                      :zoom-cutover    10
                      :bounds          {}
                      :categories      []
@@ -31,32 +32,12 @@
                      :legends         {}
                      :controls        {:transect false
                                        :download nil}}
-   :state-of-knowledge {:boundaries {:active-boundary nil
-                                     :active-boundary-layer nil
-                                     :amp             {:active-network   nil
-                                                       :active-park      nil
-                                                       :active-zone      nil
-                                                       :active-zone-iucn nil
-                                                       :active-zone-id   nil}
-                                     :imcra           {:active-provincial-bioregion nil
-                                                       :active-mesoscale-bioregion  nil}
-                                     :meow            {:active-realm     nil
-                                                       :active-province  nil
-                                                       :active-ecoregion nil}}
-                        :statistics {:habitat              {:results      []
-                                                            :loading?     false
-                                                            :show-layers? false}
-                                     :bathymetry           {:results      []
-                                                            :loading?     false
-                                                            :show-layers? false}
-                                     :habitat-observations {:global-archive nil
-                                                            :sediment       nil
-                                                            :squidle        nil
-                                                            :loading?       false
-                                                            :show-layers?   false}}}
+   ;; Feature-specific state (e.g. :state-of-knowledge) is supplied by the
+   ;; deployment config's :initial-state, applied in imas-seamap.events/apply-deployment-config.
    :site-configuration nil
    :story-maps      {:featured-maps []
-                     :featured-map  nil}
+                     :featured-map  nil
+                     :open?         false}
    :layer-state     {:loading-state {}
                      :tile-count    {}
                      :error-count   {}
@@ -87,6 +68,7 @@
                      :right-sidebars        []
                      :open-pill             nil
                      :outage-message-open?  false
+                     :side-by-side          {:active? false :split-ratio 50}
                      :split-layer-range-value nil
                      :split-layer-container-x nil
                      :timeseries-current-time nil}

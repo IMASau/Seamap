@@ -1,10 +1,9 @@
 (ns imas-seamap.reload
-  "This code-base uses shadow-cljs modules to allow multiple entrypoints
-  within a single codebase. However, if each entrypoint module has
-  a :dev/after-load function they will *all* be called every time
-  there is a reload, causing errors. Thus, the active module should
-  register its `mount' function, where this namespace's single
-  re-render function will be called.")
+  "Hot-reload support: the entry point (imas-seamap.core) registers its
+  `mount' function here and this namespace's single :dev/after-load
+  function calls it. (Historically each deployment had its own entry
+  namespace, and only the active one may be remounted; there is now one
+  entry point, but the indirection keeps the reload hook out of core.)")
 
 (defonce remount-fn (atom nil))
 
