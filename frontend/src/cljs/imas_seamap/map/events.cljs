@@ -267,7 +267,7 @@
 ;; MapServer layers need to make an additional request to determine if they are a
 ;; group layer
 (defn get-feature-info-map-server-step-2
-  [{:keys [db]} [_ _info-format-type layers request-id _leaflet-props {:keys [lat lng] :as point} map-server-layer-data map-id]]
+  [{:keys [db]} [_ _info-format-type layers request-id _leaflet-props {:keys [lat lng] :as point} map-id map-server-layer-data]] ; http-xhrio appends the response (map-server-layer-data) after the args given in :on-success
   (let [layer-server-ids (concat [(:id map-server-layer-data)] (map :id (:subLayers map-server-layer-data)))
         {:keys [server_url] layer-filter :filter} (first layers)
         url              (string/join "/" (butlast (string/split server_url "/")))

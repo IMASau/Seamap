@@ -311,14 +311,18 @@
   "Identify features at a point. layer-defs is an optional map of sublayer id ->
   SQL WHERE clause, so filtered layers don't return features they don't display."
   [url leaflet-map point callback & {:keys [layer-defs]}]
-  (let [dynamic-map-layer ((-> esri .-dynamicMapLayer) (clj->js (cond-> {:url url} layer-defs (assoc :layerDefs layer-defs))))]
-    (->
-     dynamic-map-layer
-     (.identify)
-     (.on leaflet-map)
-     (.at point)
-     (.returnGeometry false)
-     (.run callback))))
+  (let [dynamic-map-layer ((-> esri .-dynamicMapLayer) (clj->js {:url url}))
+        identify-task     (->
+                           dynamic-map-layer
+                           (.identify)
+                           (.on leaflet-map)
+                           (.at point)
+                           (.returnGeometry false))]
+    ;; .identify returns a bare task that ignores the layer's layerDefs option,
+    ;; so the filters must be set on the task itself
+    (doseq [[layer-id where] layer-defs]
+      (.layerDef identify-task layer-id where))
+    (.run identify-task callback)))
 
 ;;; Multiple basemaps:
 (def layers-control         (r/adapt-react-class ReactLeaflet/LayersControl))
