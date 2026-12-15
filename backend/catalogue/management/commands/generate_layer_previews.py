@@ -7,6 +7,7 @@ Management command to generate layer previews.
 """
 import base64
 import functools
+import json
 import logging
 import re
 from io import BytesIO
@@ -638,6 +639,8 @@ def mapserver_raster_layer_image(layer: Layer, target_crs) -> Image:
         'layers': f'show:{map_server_layer_id}',
         'f': 'image'
     }
+    if layer.filter:
+        image_url_params['layerDefs'] = json.dumps({map_server_layer_id: layer.filter})
     response = requests.get(f"{map_server_url}/export", params=image_url_params, verify=False, stream=True, timeout=30)
     response.raise_for_status()
 

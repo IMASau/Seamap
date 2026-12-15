@@ -269,7 +269,9 @@
 (defn get-feature-info-map-server-step-2
   [{:keys [db]} [_ _info-format-type layers request-id _leaflet-props {:keys [lat lng] :as point} map-server-layer-data map-id]]
   (let [layer-server-ids (concat [(:id map-server-layer-data)] (map :id (:subLayers map-server-layer-data)))
-        url              (string/join "/" (butlast (string/split (-> layers first :server_url) "/")))
+        {:keys [server_url] layer-filter :filter} (first layers)
+        url              (string/join "/" (butlast (string/split server_url "/")))
+        layer-defs       (when-not (string/blank? layer-filter) {(last (string/split server_url "/")) layer-filter}) ; same filter the layer is drawn with
         leaflet-map      (get-in db [:map :leaflet-map])
         leaflet-point    (leaflet/latlng. lat lng)]
     (leaflet/dynamic-map-layer-query
@@ -288,7 +290,8 @@
                      (some #{(get % "layerId")} layer-server-ids)       ; check it's a layer we're querying for (not a different layer on the server)
                      (not= (get-in % ["properties" "Pixel Value"]) "NoData")) ; check the layer has associated data
                    (get feature-collection "features"))))]
-           (re-frame/dispatch [:map/got-featureinfo request-id point "application/json" layers map-id feature-collection])))))
+           (re-frame/dispatch [:map/got-featureinfo request-id point "application/json" layers map-id feature-collection]))))
+     :layer-defs layer-defs)
     nil))
 
 (defmethod get-feature-info :default

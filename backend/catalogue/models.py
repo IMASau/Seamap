@@ -177,7 +177,7 @@ class Layer(models.Model):
         default=True,
         help_text="Dictates if a layer should generate a new layer preview each week, even if a preview already exists. If no preview image exists for the layer, this property will be ignored."
     )
-    filter = models.CharField(max_length=255, null=True, blank=True, help_text="CQL filter to apply to the layer")
+    filter = models.CharField(max_length=255, null=True, blank=True, help_text="Filter to apply to the layer. GeoServer (WMS) layers: a CQL filter. ArcGIS map-server layers: a SQL WHERE clause, e.g. CODE = 'Flood-prone Hazard Areas Code'")
     download_format = models.CharField(max_length=200, null=True, blank=True, choices=DOWNLOAD_FORMAT_CHOICES)
 
     def __str__(self):
@@ -257,7 +257,7 @@ class Layer(models.Model):
         result_offset = 0
         
         params = {
-            'where':             '1=1',
+            'where':             self.filter or '1=1', # ArcGIS layers: filter is a SQL WHERE clause
             'outFields':         out_fields,
             'f':                 'geojson',
             'resultRecordCount': result_record_count,
@@ -270,7 +270,7 @@ class Layer(models.Model):
         while r.json()['features']:
             result_offset += result_record_count
             params = {
-                'where':             '1=1',
+                'where':             self.filter or '1=1', # ArcGIS layers: filter is a SQL WHERE clause
                 'outFields':         out_fields,
                 'f':                 'geojson',
                 'resultRecordCount': result_record_count,
@@ -466,6 +466,56 @@ class Layer(models.Model):
             'image': f"data:image/png;base64,{legend_item['imageData']}"
         }
 
+    def _filter_map_server_legend_items(self, legend_items: list[dict], layer_data: dict) -> list[dict]:
+        """
+        Removes legend items for renderer classes that the layer's filter excludes.
+
+        A MapServer legend lists every class of the layer's renderer, so a layer
+        filtered to a few classes would otherwise show the legend for all of them.
+        For unique-value renderers, this queries the renderer field values present
+        in the filtered features and keeps only the legend items for those values.
+        Other renderers are returned unchanged.
+
+        Args:
+            legend_items (list[dict]): The `legend` list of a MapServer legend layer.
+                For unique-value renderers each item has `values`: the renderer
+                values it represents, e.g. ['12,30'].
+            layer_data (dict): The MapServer layer data (see `_map_server_layer_data`).
+
+        Returns:
+            list[dict]: The legend items whose values occur in the filtered features.
+        """
+        renderer = layer_data.get('drawingInfo', {}).get('renderer', {})
+        if renderer.get('type') != 'uniqueValue':
+            return legend_items
+
+        fields = [renderer[key] for key in ('field1', 'field2', 'field3') if renderer.get(key)]
+        delimiter = renderer.get('fieldDelimiter') or ','
+        r = requests.get(
+            url=f"{self.server_url}/query",
+            params={
+                'where':                self.filter,
+                'outFields':            ','.join(fields),
+                'returnDistinctValues': 'true',
+                'returnGeometry':       'false',
+                'f':                    'json',
+            },
+            timeout=30,
+        )
+        r.raise_for_status()
+        data = r.json()
+        if 'error' in data:
+            raise ValueError(f"MapServer query failed: {data['error']}")
+
+        present_values = {
+            delimiter.join(str(feature['attributes'][field]) for field in fields)
+            for feature in data['features']
+        }
+        return [
+            legend_item for legend_item in legend_items
+            if present_values.intersection(legend_item.get('values') or [])
+        ]
+
     def _get_map_server_legend(self) -> Union[str, list[dict]]:
         """
         Retrieves and constructs a list of legend keys for a MapServer layer.
@@ -518,7 +568,10 @@ class Layer(models.Model):
             # single-layer case
             else:
                 legend_layer = next((legend_layer for legend_layer in data['layers'] if legend_layer['layerId'] == map_server_layer_id))
-                return [self._map_server_legend_item_to_legend_key(legend_item, legend_layer) for legend_item in legend_layer['legend']]
+                legend_items = legend_layer['legend']
+                if self.filter:
+                    legend_items = self._filter_map_server_legend_items(legend_items, layer_data)
+                return [self._map_server_legend_item_to_legend_key(legend_item, legend_layer) for legend_item in legend_items]
 
         # If the legend data cannot be retrieved, return the legend graphic image URL
         except Exception as e:

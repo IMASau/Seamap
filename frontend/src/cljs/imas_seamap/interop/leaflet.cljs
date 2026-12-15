@@ -177,7 +177,9 @@
     ;; Update layer fn
     (fn [instance props prev-props]
       (when (not= (.-opacity props) (.-opacity prev-props))
-        (.setOpacity instance (.-opacity props)))))))
+        (.setOpacity instance (.-opacity props)))
+      (when (not= (js/JSON.stringify (.-layerDefs props)) (js/JSON.stringify (.-layerDefs prev-props))) ; layerDefs is a fresh JS object each render, so compare by value
+        (.setLayerDefs instance (or (.-layerDefs props) false)))))))
 
 (def esri-image-map-layer
   (r/adapt-react-class
@@ -306,8 +308,10 @@
 (def latlng              L/LatLng)
 (def esri-query          #(.query esri (clj->js %)))
 (defn dynamic-map-layer-query
-  [url leaflet-map point callback]
-  (let [dynamic-map-layer ((-> esri .-dynamicMapLayer) (clj->js {:url url}))]
+  "Identify features at a point. layer-defs is an optional map of sublayer id ->
+  SQL WHERE clause, so filtered layers don't return features they don't display."
+  [url leaflet-map point callback & {:keys [layer-defs]}]
+  (let [dynamic-map-layer ((-> esri .-dynamicMapLayer) (clj->js (cond-> {:url url} layer-defs (assoc :layerDefs layer-defs))))]
     (->
      dynamic-map-layer
      (.identify)
