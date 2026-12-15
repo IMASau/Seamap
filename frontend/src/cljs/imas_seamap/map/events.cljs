@@ -779,7 +779,8 @@
         (->>
          active ; get CQL filters for all applicable active layers
          (mapv #(get-in db [:map :rich-layers :layer-lookup %]))
-         (mapv (fn [id] (first-where #(= (:id %) id) rich-layers))))
+         (mapv (fn [id] (first-where #(= (:id %) id) rich-layers)))
+         (filter identity)) ; plain (non-rich) layers look up to nil; requesting filter values for nil stores async data under a nil id
 
         dynamic-pills (get-in db [:dynamic-pills :dynamic-pills])
         active-dynamic-pills (filter #(get-in db [:dynamic-pills :states (:id %) :active?]) dynamic-pills)]

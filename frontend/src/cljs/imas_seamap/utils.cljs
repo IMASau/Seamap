@@ -23,15 +23,19 @@
     (reduce merge-in* nil args)))
 
 (defn select-keys*
-  "select-keys, but allows nested selection using vector paths."
+  "select-keys, but allows nested selection using vector paths. Paths missing
+   from m are left out (like select-keys) rather than returned as nil, so that
+   merging the result over defaults (e.g. restoring an older saved state) keeps
+   the defaults for keys the saved state doesn't have."
   [m paths]
   (apply merge-in
-        (map #(cond
-                (nil? %)              nil
-                (not (sequential? %)) {% (get m %)}
-                (= 1 (count %))       {(first %) (get m (first %))}
-                :else                 {(first %) (select-keys* (get m (first %)) [(rest %)])})
-             paths)))
+         (keep #(let [k (if (sequential? %) (first %) %)]
+                  (when (and (some? k) (map? m) (contains? m k))
+                    (if (and (sequential? %) (> (count %) 1))
+                      (when-let [sub (not-empty (select-keys* (get m k) [(rest %)]))]
+                        {k sub})
+                      {k (get m k)})))
+               paths)))
 
 ;;; http://blog.jayfields.com/2011/01/clojure-select-keys-select-values-and.html
 (defn select-values [map ks]

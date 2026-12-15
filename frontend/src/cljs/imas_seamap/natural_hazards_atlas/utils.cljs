@@ -125,13 +125,25 @@
                  :autosave?
                  :config]))
 
+(defn- drop-nil-side-by-side
+  "Saved states from before the side-by-side view existed had its keys restored as
+   nil, and those nils were then saved again (in dev's bookmarks: 13 with a nil
+   :split-ratio, 8 with a nil :active?; autosaves too). Drop them so the defaults
+   apply."
+  [state]
+  (if (map? (get-in state [:display :side-by-side]))
+    (update-in state [:display :side-by-side]
+               #(into {} (remove (fn [[k v]] (and (#{:active? :split-ratio} k) (nil? v)))) %))
+    state))
+
 (defn parse-state [hash-str]
   (try
     (let [decoded   (b64/decodeString hash-str)
           reader    (t/reader :json)]
       (->> decoded
            (t/read reader)
-           filter-state))
+           filter-state
+           drop-nil-side-by-side))
     (catch js/Object e {})))
 
 (defn ajax-loaded-info
