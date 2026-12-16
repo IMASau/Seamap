@@ -2,6 +2,7 @@
 # Copyright (c) 2017, Institute of Marine & Antarctic Studies.  Written by Condense Pty Ltd.
 # Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 from . import models
+from django.conf import settings
 from django.views.decorators.cache import cache_page
 from rest_framework.decorators import action, api_view
 from rest_framework.response import Response
@@ -17,3 +18,14 @@ def site_configuration(request: Request):
         for site_configuration
         in models.SiteConfiguration.objects.all()}
     )
+
+
+@api_view(['GET'])
+def auth_config(request: Request):
+    """Public OIDC configuration for the frontend SPA (runtime environment-driven)."""
+    enabled = bool(getattr(settings, 'KEYCLOAK_ENABLED', False))
+    return Response({
+        'enabled': enabled,
+        'authority': (getattr(settings, 'KEYCLOAK_ISSUER', '') or '').rstrip('/') if enabled else '',
+        'client_id': (getattr(settings, 'KEYCLOAK_CLIENT_ID', '') or '') if enabled else '',
+    })

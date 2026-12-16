@@ -47,6 +47,7 @@ urlpatterns = [
     re_path(r'^api/habitat/dynamicpillregioncontrolvalues', habitat_viewsets.dynamic_pill_region_control_values),
     re_path(r'^api/layerlegend/(?P<layer_id>[^/.]+)', habitat_viewsets.layer_legend, name='layer_legend'),
     re_path(r'^api/siteconfiguration', webapp.viewsets.site_configuration, name='site_configuration'),
+    path('api/auth/config/', webapp.viewsets.auth_config, name='auth_config'),
     re_path(r'^api/savestates', views.SaveStateView.as_view()),
     re_path(r'^api/squidleannotationsdata', views.SquidleAnnotationsDataView.as_view()),
     re_path(r'^admin/', admin.site.urls),
