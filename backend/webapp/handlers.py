@@ -21,7 +21,7 @@ def custom_exception_handler(exc, context):
     context['request'].accepted_renderer = JSONRenderer()
 
     # Now add the HTTP status code to the response.
-    if isinstance(exc, ValidationError):
+    if response is not None and isinstance(exc, ValidationError) and isinstance(response.data, dict):
         response.data['status_code'] = response.status_code
     elif isinstance(exc, DatabaseError) and getattr(exc, 'args', None):
         return Response({'message': "Database error",
