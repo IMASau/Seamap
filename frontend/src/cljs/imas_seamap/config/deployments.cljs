@@ -424,7 +424,10 @@
                   :feature/autosave-control
                   :feature/outage-message}
 
-   :layout      {:left-drawer    {:tabs          [{:id "catalogue" :class "catalogue" :title "Catalogue"
+   :layout      {:map-controls   [[:coordinates  {:position "bottomleft"}]
+                                  [:scale-factor {:position "bottomleft"}]
+                                  [:scale        {:position "bottomleft"}]]
+                 :left-drawer    {:tabs          [{:id "catalogue" :class "catalogue" :title "Catalogue"
                                                    :tooltip "All available map layers" :component :nhat/catalogue}
                                                   :active-layers
                                                   {:id "current-view" :title "View Settings"
