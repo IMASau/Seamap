@@ -3,8 +3,7 @@
 
 
 "@alcalin/leaflet-tilelayer-wmts@link:./custom_modules/leaflet-tilelayer-wmts":
-  version "0.0.0"
-  uid ""
+  version "2.0.2"
 
 "@ampproject/remapping@^2.1.0":
   version "2.1.2"
@@ -5974,7 +5973,7 @@ dom-serializer@^1.0.1:
     domhandler "^4.2.0"
     entities "^2.0.0"
 
-dom-to-image@^2.5.2, dom-to-image@^2.6.0:
+dom-to-image@^2.6.0:
   version "2.6.0"
   resolved "https://registry.yarnpkg.com/dom-to-image/-/dom-to-image-2.6.0.tgz#8a503608088c87b1c22f9034ae032e1898955867"
   integrity sha1-ilA2CAiMh7HCL5A0rgMuGJiVWGc=
@@ -6350,8 +6349,9 @@ esri-leaflet-cluster@^3.0.0:
   integrity sha512-aAj2Bv7Lv8e4uK/BLT5EJlIizk+28NSSYbkYcPT+HYrnmLwog01V7pGxGOmI3HMpDMTjlt8WE9DpygMy6TIwQQ==
 
 "esri-leaflet-renderers@link:./custom_modules/esri-leaflet-renderers":
-  version "0.0.0"
-  uid ""
+  version "3.0.0"
+  optionalDependencies:
+    esri-leaflet-cluster "^3.0.0"
 
 esri-leaflet-vector@3.1.5:
   version "3.1.5"
@@ -6361,8 +6361,10 @@ esri-leaflet-vector@3.1.5:
     mapbox-gl "1.13.1"
 
 "esri-leaflet@link:./custom_modules/esri-leaflet":
-  version "0.0.0"
-  uid ""
+  version "3.0.11"
+  dependencies:
+    "@terraformer/arcgis" "^2.1.0"
+    tiny-binary-search "^1.0.3"
 
 estraverse@^4.1.1:
   version "4.3.0"
@@ -6606,11 +6608,6 @@ file-loader@^6.2.0:
   dependencies:
     loader-utils "^2.0.0"
     schema-utils "^3.0.0"
-
-file-saver@^1.3.3:
-  version "1.3.8"
-  resolved "https://registry.yarnpkg.com/file-saver/-/file-saver-1.3.8.tgz#e68a30c7cb044e2fb362b428469feb291c2e09d8"
-  integrity sha512-spKHSBQIxxS81N/O21WmuXA2F6wppUCsutpzenOeZzOCCJ5gEfcbqJP983IrpLXzYmXnMUa6J03SubcNPdKrlg==
 
 file-saver@^2.0.5:
   version "2.0.5"
@@ -8531,12 +8528,15 @@ leaflet-shape-markers@^1.0.6:
     leaflet "^1.0.0"
 
 "leaflet-timedimension@link:./custom_modules/leaflet-timedimension":
-  version "0.0.0"
-  uid ""
+  version "1.1.1"
+  dependencies:
+    iso8601-js-period "^0.2.1"
+    leaflet "~0.7.4 || ~1"
 
 "leaflet.nontiledlayer@link:./custom_modules/leaflet.nontiledlayer":
-  version "0.0.0"
-  uid ""
+  version "1.0.9"
+  dependencies:
+    leaflet "^1.6.0"
 
 leaflet.sync@^0.2.4:
   version "0.2.4"
@@ -11370,9 +11370,9 @@ scss-tokenizer@^0.4.3:
     source-map "^0.7.3"
 
 "semver@2 || 3 || 4 || 5", semver@^5.4.1, semver@^5.5.0, semver@^5.6.0:
-  version "5.7.2"
-  resolved "https://registry.yarnpkg.com/semver/-/semver-5.7.2.tgz#48d55db737c3287cd4835e17fa13feace1c41ef8"
-  integrity sha512-cBznnQ9KjJqU67B52RMC65CMarK2600WFnbkcaiwWq3xy/5haFJlshgnpjovMVJ+Hff49d8GEn0b87C5pDQ10g==
+  version "5.7.3"
+  resolved "https://registry.yarnpkg.com/semver/-/semver-5.7.3.tgz#cfc74be3a9b2c95aa6e62aa0b2fbaa325f3ed329"
+  integrity sha512-kM18BPOqTi0+TB68703/GJRpAML5Me+IDQsR1J26YB3EFKKNEyHIVZuWDX7+WKQB3tHwDwgk24BfhdpWUbytvQ==
 
 semver@7.0.0:
   version "7.0.0"
@@ -11380,16 +11380,14 @@ semver@7.0.0:
   integrity sha512-+GB6zVA9LWh6zovYQLALHwv5rb2PHGlJi3lfiqIHxR0uuwCgefcOJc59v9fv1w8GbStwxuuqqAjI9NMAOOgq1A==
 
 semver@^6.0.0, semver@^6.1.1, semver@^6.1.2, semver@^6.3.0:
-  version "6.3.1"
-  resolved "https://registry.yarnpkg.com/semver/-/semver-6.3.1.tgz#556d2ef8689146e46dcea4bfdd095f3434dffcb4"
-  integrity sha512-BR7VvDCVHO+q2xBEWskxS6DJE1qRnb7DxzUrogb71CWoSficBxYsiAGd+Kl0mmq/MprG9yArRkyrQxTO6XjMzA==
+  version "6.3.2"
+  resolved "https://registry.yarnpkg.com/semver/-/semver-6.3.2.tgz#f50413fbe5a686c6379385b2e8789b61c124a3c7"
+  integrity sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ==
 
 semver@^7.3.2, semver@^7.3.4, semver@^7.3.5, semver@^7.3.7, semver@^7.5.2:
-  version "7.5.4"
-  resolved "https://registry.yarnpkg.com/semver/-/semver-7.5.4.tgz#483986ec4ed38e1c6c48c34894a9182dbff68a6e"
-  integrity sha512-1bCSESV6Pv+i21Hvpxp3Dx+pSD8lIPt8uVjRrxAUt/nbswYc+tK6Y2btiULjd4+fnq15PX+nqQDC7Oft7WkwcA==
-  dependencies:
-    lru-cache "^6.0.0"
+  version "7.8.6"
+  resolved "https://registry.yarnpkg.com/semver/-/semver-7.8.6.tgz#67c0cda133a3ceb6f70b803e67625bf969000424"
+  integrity sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==
 
 send@0.19.0:
   version "0.19.0"
