@@ -47,6 +47,21 @@ services:
       - "9630:9630"  # shadow-cljs server: hot-reload websocket + dashboard
     command: yarn watch
 
+  # Optional local Keycloak server for developing/testing personas & auth.
+  # Start with: docker compose --profile auth up
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    profiles: ["auth"]
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HOSTNAME_STRICT: "false"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./backend/docker/keycloak/seamap-dev-realm.json:/opt/keycloak/data/import/seamap-dev-realm.json:ro
+
 volumes:
   frontend_node_modules:
   frontend_m2:

@@ -53,6 +53,22 @@ live reload exactly like running the servers locally.
 Stop with `Ctrl-C`, or run detached with `docker compose up -d` and stop with
 `docker compose down`.
 
+## Local Keycloak (optional)
+
+To develop or test authentication and personas locally against Keycloak, start
+the optional `auth` profile:
+
+```sh
+docker compose --profile auth up
+```
+
+This starts Keycloak at http://localhost:8080 (admin console: `admin` / `admin`)
+with a pre-seeded `seamap-dev` realm (`backend/docker/keycloak/seamap-dev-realm.json`)
+containing the `seamap-spa` public client (PKCE + refresh tokens enabled) and
+sample users (`researcher`/`researcher`, `manager`/`manager`, `poweruser`/`poweruser`).
+Enable it in `.env` by setting `KEYCLOAK_ENABLED=True` and uncommenting the
+`KEYCLOAK_*` variables from `.env.example`, then restart the `backend` service.
+
 ## Frontend assets (first checkout)
 
 `yarn watch` only compiles ClojureScript. On a fresh checkout you also need to

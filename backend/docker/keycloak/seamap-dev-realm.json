@@ -1,0 +1,106 @@
+{
+  "realm": "seamap-dev",
+  "enabled": true,
+  "displayName": "Seamap Dev",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "sslRequired": "none",
+  "roles": {
+    "realm": [
+      {
+        "name": "seamap-researcher",
+        "description": "Access to researcher persona and restricted research layers"
+      },
+      {
+        "name": "seamap-manager",
+        "description": "Access to manager persona and restricted management layers"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "seamap-spa",
+      "name": "Seamap SPA (Local Dev)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "http://localhost:3451",
+      "baseUrl": "http://localhost:3451",
+      "redirectUris": [
+        "http://localhost:3451/*",
+        "http://localhost:3000/*"
+      ],
+      "webOrigins": [
+        "http://localhost:3451",
+        "http://localhost:3000"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "use.refresh.tokens": "true",
+        "post.logout.redirect.uris": "http://localhost:3451/*##http://localhost:3000/*"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "researcher",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Researcher",
+      "email": "researcher@example.org",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "researcher",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "seamap-researcher"
+      ]
+    },
+    {
+      "username": "manager",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Manager",
+      "email": "manager@example.org",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "manager",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "seamap-manager"
+      ]
+    },
+    {
+      "username": "poweruser",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "PowerUser",
+      "email": "poweruser@example.org",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "poweruser",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "seamap-researcher",
+        "seamap-manager"
+      ]
+    }
+  ]
+}
