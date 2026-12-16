@@ -6,6 +6,7 @@ import django.utils.timezone
 import re
 import requests
 import xml.etree.ElementTree as ET
+from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator, RegexValidator
 from django.db import models
 from six import python_2_unicode_compatible
@@ -111,6 +112,22 @@ DOWNLOAD_FORMAT_CHOICES = [
 ]
 
 
+class AccessRole(models.Model):
+    """Represents a Keycloak role or group name used to gate layers and personas."""
+    name = models.CharField(
+        max_length=200,
+        unique=True,
+        help_text="Exact Keycloak role or group name (e.g. 'seamap-researcher').",
+    )
+    description = models.TextField(blank=True, default='')
+
+    class Meta:
+        ordering = ('name',)
+
+    def __str__(self):
+        return self.name
+
+
 @python_2_unicode_compatible
 class Layer(models.Model):
     name = models.CharField(max_length = 200)
@@ -179,6 +196,12 @@ class Layer(models.Model):
     )
     filter = models.CharField(max_length=255, null=True, blank=True, help_text="CQL filter to apply to the layer")
     download_format = models.CharField(max_length=200, null=True, blank=True, choices=DOWNLOAD_FORMAT_CHOICES)
+    allowed_roles = models.ManyToManyField(
+        AccessRole,
+        blank=True,
+        related_name='layers',
+        help_text="Leave empty for a public layer. If set, only users holding at least one of these Keycloak roles may access this layer.",
+    )
 
     def __str__(self):
         return self.name
@@ -815,6 +838,121 @@ class SaveState(models.Model):
             id=self.id,
             time_created=self.time_created.strftime('%Y/%m/%d, %H:%M:%S')
         )
+
+
+ALLOWED_UI_OVERRIDE_KEYS = {'features_add', 'features_remove', 'layout'}
+
+
+class Persona(models.Model):
+    """Curated catalogue, default map state, and optional UI overrides for a user persona."""
+    slug = models.SlugField(max_length=100, unique=True)
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True, default='')
+    icon = models.CharField(max_length=100, blank=True, default='')
+    sort_key = models.CharField(max_length=10, null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    is_default = models.BooleanField(
+        default=False,
+        help_text="Default public persona loaded on first visit (must have no required_roles).",
+    )
+
+    # Access control: empty = public persona; non-empty = requires at least one matching Keycloak role
+    required_roles = models.ManyToManyField(
+        AccessRole,
+        blank=True,
+        related_name='personas',
+        help_text="Leave empty for a public persona. If set, user must hold at least one of these Keycloak roles.",
+    )
+
+    # Catalogue curation
+    include_all_permitted_layers = models.BooleanField(
+        default=False,
+        help_text="Show all layers the user is permitted to see (ignores curated categories/layers).",
+    )
+    categories = models.ManyToManyField(Category, blank=True, related_name='personas')
+    layers = models.ManyToManyField(Layer, blank=True, related_name='personas')
+    excluded_layers = models.ManyToManyField(
+        Layer,
+        blank=True,
+        related_name='excluded_from_personas',
+        help_text="Optional exclusions when selecting whole categories or all permitted layers.",
+    )
+
+    # Default map state (SaveState FK + explicit structured overrides)
+    default_save_state = models.ForeignKey(
+        SaveState,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='personas',
+    )
+    default_layers = models.ManyToManyField(
+        Layer,
+        blank=True,
+        related_name='default_for_personas',
+    )
+    default_base_layer = models.ForeignKey(
+        BaseLayer,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='default_for_personas',
+    )
+    default_center_lat = models.FloatField(null=True, blank=True)
+    default_center_lng = models.FloatField(null=True, blank=True)
+    default_zoom = models.IntegerField(null=True, blank=True)
+
+    # Optional UI overrides
+    ui_preset = models.CharField(
+        max_length=100,
+        blank=True,
+        default='',
+        help_text="Optional named UI preset key defined in frontend CLJS.",
+    )
+    ui_overrides = models.JSONField(
+        null=True,
+        blank=True,
+        help_text='Optional JSON: {"features_add": [...], "features_remove": [...], "layout": {...}}',
+    )
+
+    class Meta:
+        ordering = ('sort_key', 'name')
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def is_public(self) -> bool:
+        return not self.required_roles.exists()
+
+    def clean(self):
+        super().clean()
+        errors = {}
+
+        if (self.default_center_lat is None) != (self.default_center_lng is None):
+            msg = "Both default_center_lat and default_center_lng must be provided together."
+            errors['default_center_lat'] = msg
+            errors['default_center_lng'] = msg
+
+        if self.ui_overrides is not None:
+            if not isinstance(self.ui_overrides, dict):
+                errors['ui_overrides'] = "ui_overrides must be a JSON object."
+            else:
+                unknown = set(self.ui_overrides.keys()) - ALLOWED_UI_OVERRIDE_KEYS
+                if unknown:
+                    errors['ui_overrides'] = f"Unknown keys in ui_overrides: {', '.join(sorted(unknown))}."
+                else:
+                    for key in ('features_add', 'features_remove'):
+                        val = self.ui_overrides.get(key)
+                        if val is not None and (not isinstance(val, list) or not all(isinstance(x, str) for x in val)):
+                            errors['ui_overrides'] = f"'{key}' must be a list of strings."
+                            break
+                    layout = self.ui_overrides.get('layout')
+                    if 'ui_overrides' not in errors and layout is not None and not isinstance(layout, dict):
+                        errors['ui_overrides'] = "'layout' must be a JSON object."
+
+        if errors:
+            raise ValidationError(errors)
 
 @python_2_unicode_compatible
 class KeyedLayer(models.Model):
