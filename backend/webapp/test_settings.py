@@ -13,6 +13,13 @@ MIGRATION_MODULES = {
     'sql': None,
 }
 
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'seamap-test-cache',
+    }
+}
+
 # Keep test output readable by silencing per-query SQL debug logging.
 LOGGING = {
     'version': 1,
