@@ -1,7 +1,7 @@
 # Personas and Authentication Implementation Plan
 
 - **Status**: Draft / Proposed
-- **Date**: 2026-12-15
+- **Date**: 2026-12-16 (revised after review)
 - **Branch**: `feature/personas-and-authentication`
 - **Summary ADR**: [ADRs/02-personas-and-authentication.md](../ADRs/02-personas-and-authentication.md)
 
@@ -68,25 +68,26 @@ Add a lightweight DRF authentication class (e.g., `KeycloakJWTAuthentication(Bas
   - Attach a lightweight, stateless principal object (e.g., `KeycloakPrincipal(sub, username, email, name, roles: frozenset[str])`) to `request.user` — no DB write or Django `User` lookup required.
 - **Configurable role extraction**:
   - Support extracting roles from configurable claim paths (defaulting to standard Keycloak locations: `realm_access.roles`, `resource_access.<client_id>.roles`, and optional `groups` claim).
-- **Settings** (`backend/webapp/settings.py` & `backend/webapp/local_settings.py.example`):
+- **DRF authentication & exception handling** (`backend/webapp/settings.py`, `backend/webapp/handlers.py`):
+  - Explicitly configure `REST_FRAMEWORK['DEFAULT_AUTHENTICATION_CLASSES']` to `['webapp.auth.KeycloakJWTAuthentication']` (dropping implicit DRF Basic/Session auth on API endpoints unless specifically needed for browsable API).
+  - Verify `webapp.handlers.custom_exception_handler` returns clean JSON `401` and `403` payloads (and guards `response is not None` safely) so the SPA can reliably distinguish expired tokens from permission errors.
+- **Settings** (`backend/webapp/settings.py`, `backend/webapp/local_settings.py.example`, and a new tracked repo-root `.env.example` matching `DOCKER.md`):
   - `KEYCLOAK_ENABLED` (bool, default `False`)
   - `KEYCLOAK_ISSUER` (e.g., `https://auth.example.org/realms/seamap`)
   - `KEYCLOAK_CLIENT_ID` (public SPA client ID)
   - `KEYCLOAK_AUDIENCE` (optional audience check; defaults to `KEYCLOAK_CLIENT_ID` or disabled if Keycloak uses default `account` aud)
   - `KEYCLOAK_ROLE_CLAIMS` (list of dotted claim paths)
   - `KEYCLOAK_JWKS_CACHE_SECONDS` (default e.g. `3600`)
-- **CORS**:
-  - Update `CORS_ALLOW_HEADERS` (if customized) to ensure `authorization` is permitted alongside standard headers, and keep `CORS_ORIGIN_WHITELIST` configurable per environment.
 - **Public OIDC config endpoint**:
-  - `GET /api/auth/config/` (or fields on `/api/siteconfiguration` — a dedicated `/api/auth/config/` is cleaner and avoids conflating DB-managed `SiteConfiguration` key/value pairs with environment-managed auth settings):
+  - `GET /api/auth/config/` (dedicated endpoint so environment-managed auth settings stay separate from DB-managed `SiteConfiguration`):
     ```json
     {
       "enabled": true,
       "authority": "https://auth.example.org/realms/seamap",
-      "client_id": "seamap-spa",
-      "personas_enabled": true
+      "client_id": "seamap-spa"
     }
     ```
+  - Note: Whether personas are enabled is controlled solely by `:feature/personas` in `deployments.cljs` (no duplicate `personas_enabled` flag here). If `:feature/personas` is enabled on a deployment whose `/api/personas/` returns `[]`, the SPA degrades gracefully (hides the switcher and loads the standard permitted catalogue).
 
 ### 3.2 Data Model (`backend/catalogue/models.py`)
 
@@ -175,21 +176,34 @@ Centralize all visibility logic in one module so every viewset uses the exact sa
      - Filters to `(category in persona.categories OR id in persona.layers)`.
    - Excludes `persona.excluded_layers`.
 
-#### Cascading to Dependent Viewsets
-Apply `visible_layers(roles, persona)` consistently across:
-- `LayerViewset` (`/api/layers/`)
-- `CategoryViewset` (`/api/categories/`): optionally return only categories that contain at least one visible layer (or all curated categories).
-- `KeyedLayerViewset` (`/api/keyedlayers/`): `layer__in=visible_layer_ids`.
-- `RichLayerViewset` (`/api/richlayers/`): `layer__in=visible_layer_ids`, and filter prefetched `alternate_views`, `timeline`, and `side_by_side_views` to `layer__in=visible_layer_ids`.
-- `DynamicPillViewset` (`/api/dynamicpills/`): filter prefetched `layers` to visible layers, and omit pills with zero visible layers.
-- `RegionReportViewset` (`/api/regionreports/`): filter `Pressure` references if restricted layers are used there.
-- `habitat` endpoints (`layer_legend`, `cql_filter_values`, `subset`, etc.): validate that any requested `layer_id` is in `permitted_layers(roles)` so restricted layer metadata cannot be probed directly by ID.
+#### Cascading to Dependent Viewsets & Endpoints
+Apply `visible_layers(roles, persona)` / `permitted_layers(roles)` consistently across every endpoint that returns `Layer` data or IDs:
+- `LayerViewset` (`catalogue/viewsets.py`, `/api/layers/`)
+- `CategoryViewset` (`catalogue/viewsets.py`, `/api/categories/`): return only categories containing at least one visible layer (or all curated categories).
+- `KeyedLayerViewset` (`catalogue/viewsets.py`, `/api/keyedlayers/`): `layer__in=visible_layer_ids`.
+- `RichLayerViewset` (`catalogue/viewsets.py`, `/api/richlayers/`): `layer__in=visible_layer_ids`, and filter prefetched `alternate_views`, `timeline`, and `side_by_side_views` to `layer__in=visible_layer_ids`.
+- `DynamicPillViewset` (`catalogue/viewsets.py`, `/api/dynamicpills/`): filter prefetched `layers` to visible layers, and omit pills with zero visible layers.
+- `RegionReportViewset` (`catalogue/viewsets.py`, `/api/regionreports/`): filter `Pressure` references to `visible_layer_ids`.
+- **NHAT endpoints** (`backend/nhat/viewsets.py`, `backend/nhat/signals.py`): apply `permitted_layers(roles)` (and `visible_layers` if personas are ever enabled on NHAT) to `nhat.viewsets.LayerViewset` (`/api/nhat/layers/`) and NHAT's legend lookup (`nhat/viewsets.py:147`) for defense-in-depth and consistency across deployments.
+- **`habitat` endpoints** (`backend/habitat/viewsets.py`):
+  - `layer_legend`, `cql_filter_values`, `dynamic_pill_region_control_values`, `subset`: validate requested `layer_id` / `rich-layer-id` / `dynamic-pill-id` against `permitted_layers(roles)`.
+  - `data_in_region` (`habitat/viewsets.py:1435`): intersect returned `layer_ids` with `permitted_layers(roles)` (or `visible_layers` when `?persona=` is supplied).
+  - `region_report_data` (`habitat/viewsets.py:1324`): filter serialized `Layer` records through `permitted_layers(roles)`.
+- **`SaveStateView`** (`backend/catalogue/views.py:7`): require `?id=<uuid>` on `GET /api/savestates` (return `400` or empty list when omitted) rather than listing every `SaveState` row, which would otherwise leak restricted layer IDs embedded in `hashstate`.
+- **Restricted-link helper endpoint**: `POST /api/layers/check-restricted/` accepting `{"layer_ids": [...]}` and returning a single boolean `{"any_restricted": true|false}` (true if at least one ID exists in DB and is not permitted for the caller). Avoids false positives on deleted layers without acting as a per-ID existence oracle.
 
 ### 3.4 Caching Strategy
-In `backend/catalogue/viewsets.py`, `LayerViewset.list` currently caches under a single global key `"layer_list"`.
-- Change cache key to include persona and sorted role set, e.g.:
-  `f"layer_list:{persona_slug or 'none'}:{hash_of_sorted_roles}"`
-- Ensure `cache.clear()` (used by existing admin/management workflows) continues to invalidate all variants cleanly, and add a `post_save`/`post_delete` signal on `Persona`, `Layer`, and `AccessRole` (or admin save hook) to clear affected cache entries.
+1. **Generation-counter keys for `LayerViewset` and `nhat.viewsets.LayerViewset`**:
+   - The configured cache backend (`settings.py:189`) is `DatabaseCache`, which does not support wildcard/pattern deletion.
+   - Store a lightweight integer generation counter in cache (e.g., `catalogue_cache_gen`, defaulting to `1`) and include it in every variant key:
+     - `f"layer_list:g{gen}:{persona_slug or 'none'}:{hash_of_sorted_roles}"`
+     - `f"nhatlayer_list:g{gen}:{persona_slug or 'none'}:{hash_of_sorted_roles}"`
+   - **Extend** existing `catalogue/signals.py` (which currently calls `cache.delete("layer_list")` on `Layer` `post_save`/`post_delete`) and `nhat/signals.py` to bump `catalogue_cache_gen` on:
+     - `post_save` / `post_delete` of `Layer`, `Persona`, `AccessRole`
+     - `m2m_changed` on `Layer.allowed_roles`, `Persona.required_roles`, `Persona.layers`, `Persona.categories`, `Persona.excluded_layers`.
+2. **Replace `@cache_page` on layer-gated `habitat` views**:
+   - `layer_legend`, `cql_filter_values`, and `dynamic_pill_region_control_values` currently use `@cache_page(60 * 15)` keyed only on URL, which would cache the first caller's response across different roles.
+   - Do **not** use `Vary: Authorization` (short-lived per-user JWTs would destroy hit rates and bloat `django_cache`). Instead, remove `@cache_page` from those three views, run the fast `permitted_layers(roles)` check first, and cache the expensive upstream GeoServer/ArcGIS result *inside* the view keyed by `layer_id` / `rich_layer_id` / `dynamic_pill_id` (all authorized callers share one warm cache entry; unauthorized callers get `403`/`404` immediately). `site_configuration` has no restricted data and keeps `@cache_page`.
 
 ### 3.5 Persona API Endpoint
 Register `PersonaViewset` (`ReadOnlyModelViewSet`) at `/api/personas/`:
@@ -229,7 +243,7 @@ Register `PersonaViewset` (`ReadOnlyModelViewSet`) at `/api/personas/`:
 ## 4. Frontend Design (`frontend/`)
 
 ### 4.1 Deployment Feature Flags (`config/deployments.cljs`)
-Add two new feature keywords to `all-features`:
+Add two new feature keywords to `all-features` (and keep the Feature Variations table in `frontend/docs/configuration-driven-refactor-proposal.md` in sync):
 - `:feature/personas`
 - `:feature/authentication`
 
@@ -238,15 +252,17 @@ Deployments opt in explicitly (e.g., `tmag-kiosk` omits both). Register handlers
 ### 4.2 Keycloak OIDC Client (`src/cljs/imas_seamap/auth/oidc.cljs`)
 - Add `oidc-client-ts` to `frontend/package.json` (lightweight, framework-agnostic, TypeScript-native OIDC + PKCE client with silent token renewal).
 - Responsibilities:
-  - Initialize `UserManager` dynamically from the runtime `/api/auth/config/` response (`authority`, `client_id`, `redirect_uri`, `post_logout_redirect_uri`, `response_type: "code"`, `scope: "openid profile email"`).
-  - Handle OIDC redirect callback on boot before mounting the map (detect `?code=&state=` on return from Keycloak, complete `signinRedirectCallback()`, restore pre-login URL/hash/state, and clean query params via `history.replaceState`).
+  - Initialize `UserManager` dynamically from the runtime `/api/auth/config/` response (`authority`, `client_id`, `redirect_uri`, `post_logout_redirect_uri`, `response_type: "code"`, `scope: "openid profile email offline_access"` or Keycloak refresh-token-enabled public client).
+  - **Refresh tokens & CSP**: Configure the Keycloak public client to issue **refresh tokens** (do not rely on hidden-iframe silent renewal, which breaks under third-party cookie blocking when Keycloak is on another origin). Ensure the **static SPA host's CSP** (separate from Django's `django-csp` settings) includes the Keycloak origin in `connect-src`.
+  - **Full-page redirect round-trips**: Before *any* sign-in or sign-out redirect to Keycloak, encode the current app state via `persisted_state.cljs` into `sessionStorage`. On return (`signinRedirectCallback()` / post-logout), clean query params via `history.replaceState` and restore the stashed state as a hash-state (subject to layer reconciliation on sign-out).
   - Handle silent renewal (`automaticSilentRenew: true`) and dispatch `[:auth/token-updated ...]` / `[:auth/session-expired]` into re-frame.
   - Expose `sign-in!`, `sign-out!`, and current `access-token` to re-frame effects.
 - **HTTP Authorization header injection**:
   - Centralize API request construction (in `events.cljs` / ajax helper) so every backend API request automatically attaches `{"Authorization" (str "Bearer " token)}` when an access token is present, and appends `?persona=<slug>` to catalogue endpoints when a persona is active.
   - On `401` from the API, attempt silent renewal once; if that fails, clear auth state and notify the user.
 
-### 4.3 Effective Configuration & UI Overrides (`subs/features.cljs`, `config/personas.cljs`)
+### 4.3 Effective Configuration, Handler Superset & UI Overrides (`subs/features.cljs`, `config/personas.cljs`, `handlers/registry.cljs`)
+- **Persona-allowable feature superset**: Because `register-for-deployment!` in `handlers/registry.cljs` registers handlers once at boot (with order-dependent overrides), each deployment declares an optional `:persona-features` superset (defaulting to its `:features`). `register-for-deployment!` registers handlers for `(into (:features cfg) (:persona-features cfg))` at boot, and persona `:features-add` overrides are constrained to that registered superset so no event is ever dispatched without a handler.
 - Define named CLJS UI presets in a new `imas-seamap.config.personas` namespace:
   ```clojure
   (def ui-presets
@@ -254,47 +270,54 @@ Deployments opt in explicitly (e.g., `tmag-kiosk` omits both). Register handlers
                    :layout {:left-drawer {:tabs [:catalogue :active-layers]}}}
      ...})
   ```
-- Introduce a layer-3 subscription `:effective/config` combining:
+- Introduce a pure helper `(effective-config db)` (and layer-3 subscription `:effective/config`) combining:
   1. `:deployment/config` (base)
   2. Active persona's named `ui-preset` (if any)
-  3. Active persona's JSON `ui-overrides` (`features_add`, `features_remove`, `layout` deep-merge)
-- Update `:feature/enabled?`, `:feature/all`, `:feature/disabled?` (in `subs/features.cljs`) and layout subscriptions to read from `:effective/config` instead of `:deployment/config`.
-  - *Result*: every existing component using `(feature? :feature/...)` or layout slots reacts automatically when the user switches personas!
+  3. Active persona's JSON `ui-overrides` (`features_add` intersected with the deployment's registered superset, `features_remove`, `layout` deep-merge)
+- **Update both subscriptions AND direct `app-db` readers**:
+  - Point `:feature/enabled?`, `:feature/all`, `:feature/disabled?` (in `subs/features.cljs`) and layout subscriptions at `:effective/config`.
+  - Update direct `[:deployment-config :features]` callers (`persisted_state.cljs` `encode-state` / `ajax-loaded-info`, `events.cljs` `merge-state` / `load-hash-state` / `initialise-layers`, and `map/utils.cljs`) to read via `(effective-features db)` so persistence, hash parsing, and boot requests stay consistent with UI overrides.
 - **Lazy boot-data loading**:
   - Track `:boot/loaded-features` in `app-db`.
   - When switching to a persona whose `:effective/config` enables a feature in `boot/feature-contributions` (e.g., `:feature/state-of-knowledge`, `:feature/featured-maps`, `:feature/hazard-layers`) that is not yet in `:boot/loaded-features`, dispatch its `:requests` and `:dispatch-on-start` events on demand and mark it loaded.
 
 ### 4.4 Boot Flow, Persona Switching & Default Map State (`boot.cljc`, `events.cljs`)
-- **Boot sequence** (when `:feature/authentication` or `:feature/personas` is enabled):
-  1. Complete any pending OIDC callback (`signinRedirectCallback`) and load existing OIDC session if present.
+- **Restructured boot sequence (`boot.cljc`)**:
+  Today `:load-hash-state` runs in parallel with `:initialise-layers` once `:construct-urls` is seen. When `:feature/authentication` or `:feature/personas` is enabled, `boot.cljc` must sequence persona resolution *before* `:initialise-layers`:
+  1. Complete any pending OIDC redirect callback (`signinRedirectCallback`) and load existing OIDC session if present; restore any stashed pre-redirect state from `sessionStorage`.
   2. Fetch `/api/auth/config/` (if `:feature/authentication`) and `/api/personas/` (if `:feature/personas`).
-  3. Determine initial persona in priority order:
-     1. Persona encoded in URL hash / `SaveState` (if present and permitted; if restricted & user is signed out, record `:personas/pending-restricted-link` to trigger sign-in prompt).
-     2. Persona persisted in `localStorage` (if still in permitted personas list).
-     3. Persona with `is_default: true` from `/api/personas/`.
-  4. Fetch catalogue endpoints (`/api/layers/?persona=...`, `richlayers`, `dynamicpills`, `keyedlayers`, `categories`, etc.).
-  5. On **fresh boot** (no URL hash / SaveState), apply the active persona's `default_map_state`:
-     - If `save_state_hash` is present, parse and merge it via `persisted_state.cljs`.
+  3. Resolve encoded state (URL `?save=` shortcode → fetch `SaveState`, URL `#hash`, or autosaved `seamap-app-state` in `localStorage`) to extract any encoded `[:personas :active-slug]` **before** issuing `?persona=` catalogue requests.
+  4. Determine initial persona in strict precedence order:
+     1. Persona slug inside URL `#hash` / `?save=` `SaveState` (if restricted & user is signed out, record `:personas/pending-restricted-link` to trigger sign-in prompt).
+     2. Persona slug inside autosaved `seamap-app-state` in `localStorage` (beats the standalone persona key so autosaved state stays self-consistent).
+     3. Standalone `localStorage` persona slug (only on a truly fresh boot with no autosaved state, if still permitted).
+     4. Persona with `is_default: true` from `/api/personas/`.
+  5. Fetch catalogue endpoints (`/api/layers/?persona=...`, `richlayers`, `dynamicpills`, `keyedlayers`, `categories`, etc.).
+  6. On a **truly fresh boot** (no URL hash, no `SaveState`, no autosaved `seamap-app-state`), apply the active persona's `default_map_state`:
+     - If `save_state_hash` is present, parse and merge it via `persisted_state.cljs`, running the same layer-visibility reconciliation in case a privileged curator authored it with restricted layers.
      - Apply any explicit structured overrides (`layer_ids`, `base_layer_id`, `center`, `zoom`) on top.
+     - Fall back to `:keyed-layers :startup` only if the persona defines neither `save_state_hash` nor `default_layers`.
 - **Switching personas mid-session**:
-  1. Update active persona slug in `app-db` and `localStorage`.
+  1. Update active persona slug in `app-db` and standalone `localStorage`.
   2. Re-fetch catalogue endpoints with `?persona=<new-slug>`.
-  3. **Preserve current map position (center/zoom) and active layers**, reconciling once the new catalogue arrives:
+  3. **Preserve current map position (center/zoom) and active layers**, reconciling once the new catalogue arrives via a pure (non-Leaflet) reconciliation helper:
      - Keep active layers whose IDs exist in the new catalogue; drop layers no longer visible/permitted (and show a subtle toast/notice if any active layers were removed).
   4. Apply new `:effective/config` (and lazily fetch any newly enabled feature boot-data).
-- **"Reset to persona defaults" action**:
-  - Explicitly clears current active layers/overrides and applies the active persona's `default_map_state`.
+- **Unified Reset (`:control/reset` / "Reset to persona defaults")**:
+  - Unify the existing `:control/reset` (`re-boot` in `events.cljs:134`) and the Persona menu's "Reset to persona defaults" action: when `:feature/personas` is enabled and an active persona is present, reset applies the active persona's `default_map_state` (falling back to `:keyed-layers :startup` only if the persona defines no default layers or `default_save_state`) and clears `seamap-app-state` from `localStorage`.
 - **Sign-out**:
-  - Clear OIDC tokens, re-fetch `/api/personas/`.
+  - Stash current state in `sessionStorage`, perform Keycloak logout redirect (or local sign-out), then on return re-fetch `/api/personas/`.
   - If the active persona is no longer permitted, fall back to the default public persona.
   - Re-fetch catalogue without Bearer token and immediately prune any active restricted layers from `app-db` and Leaflet.
 
 ### 4.5 Persistence & Shared Links (`persisted_state.cljs`)
-- Add `[:personas :active-slug]` to `base-paths` (or a `:feature/personas` contribution in `persisted_state.cljs`) so shared URLs and `SaveState`s carry the persona.
-- When loading a hash/SaveState while signed out:
-  - If the referenced persona is unavailable (or active layer IDs in the hash are missing from the public catalogue and `:feature/authentication` is enabled), display a clear non-blocking modal/banner:
+- Add `[:personas :active-slug]` as a `:feature/personas` contribution in `persisted_state.cljs` so shared URLs and `SaveState`s carry the persona.
+- When loading a hash/`SaveState` while signed out (and `:feature/authentication` is enabled):
+  - **Primary signal**: the encoded persona slug is not in `/api/personas/` (or `?persona=<slug>` returns `401`).
+  - **Secondary signal**: the persona is public/absent, but active layer IDs in the hash are missing from the public catalogue — call `POST /api/layers/check-restricted/` with the missing IDs so deleted layers do **not** trigger false-positive sign-in prompts.
+  - If either signal indicates restricted content, display a clear non-blocking modal/banner:
     - *"This shared map includes a restricted persona or layers. Sign in to view them, or continue with public layers only."*
-    - **Sign in**: stores the target hash/SaveState in `sessionStorage`, redirects to Keycloak, and restores & applies it on callback.
+    - **Sign in**: stashes the target hash/`SaveState` in `sessionStorage`, redirects to Keycloak, and restores & applies it on callback.
     - **Continue**: gracefully drops inaccessible layers and stays in the default public persona.
 
 ### 4.6 UI Components (`views.cljs`, `config/components.cljs`)
@@ -321,18 +344,23 @@ Deployments opt in explicitly (e.g., `tmag-kiosk` omits both). Register handlers
 - Document env vars (`KEYCLOAK_ENABLED`, `KEYCLOAK_ISSUER`, `KEYCLOAK_CLIENT_ID`) in `.env.example` and `DOCKER.md`.
 
 ### 5.2 Automated Testing
-- **Backend (`pytest` / Django `TestCase`)**:
-  - Unit tests for `KeycloakJWTAuthentication` (valid JWT with RSA test keypair, expired JWT, bad issuer/audience, missing header, role claim extraction).
-  - Unit/API tests for `visibility.py` and all catalogue viewsets:
-    - Anonymous user cannot see restricted layers, rich layers, dynamic pills, or keyed layers — even if explicitly requesting `?persona=` of a restricted persona (`401`/`403`).
-    - Authenticated user with role A sees role A's layers/personas, not role B's.
-    - Persona curation (category selection, individual layer selection, exclusions, `include_all_permitted_layers`).
-    - Cache isolation across different `(persona, roles)` combinations.
-- **Frontend (`shadow-cljs` node test suite)**:
-  - Unit tests for `:effective/config` merging (deployment base + named CLJS preset + JSON overrides).
+- **Backend (`python manage.py test` on SQLite, plus SQL Server check)**:
+  - Unit tests in `webapp/tests.py`, `catalogue/tests.py`, `habitat/tests.py`, `nhat/tests.py` using Django's `TestCase` / DRF `APITestCase` (no `pytest` dependency needed).
+  - Verify `JSONField` migrations and queries against a real SQL Server instance during Phase 1.
+  - Test coverage:
+    - `KeycloakJWTAuthentication` (valid JWT with RSA test keypair, expired JWT, bad issuer/audience, missing header, role claim extraction, `custom_exception_handler` 401/403 payloads).
+    - `visibility.py` and all catalogue / `habitat` / `nhat` endpoints:
+      - Anonymous user cannot see restricted layers, rich layers, dynamic pills, keyed layers, `data_in_region` IDs, `region_report_data`, or `nhat` layers — even if explicitly requesting `?persona=` of a restricted persona (`401`/`403`).
+      - Authenticated user with role A sees role A's layers/personas, not role B's.
+      - Persona curation (category selection, individual layer selection, exclusions, `include_all_permitted_layers`).
+      - Generation-counter cache isolation & invalidation across `post_save`/`post_delete`/`m2m_changed`, and post-auth caching on `layer_legend`/`cql_filter_values`/`dynamic_pill_region_control_values`.
+      - `GET /api/savestates` without `?id=` blocked; `POST /api/layers/check-restricted/` returns `false` for deleted IDs and `true` for restricted IDs.
+- **Frontend (`shadow-cljs` node `:test` build)**:
+  - Keep persona-switch layer reconciliation and effective-config merging in pure (non-Leaflet, non-`map.*`) namespaces so they run under the node `:test` target.
+  - Unit tests for `:effective/config` merging (deployment base + named CLJS preset + JSON overrides constrained to registered superset).
   - Unit tests for `persisted_state.cljs` round-tripping `[:personas :active-slug]`.
-  - Unit tests for `boot.cljc` feature contributions & lazy-load diffing.
-  - Unit tests for layer reconciliation on persona switch / sign-out (dropping non-permitted active layers while preserving map center/zoom).
+  - Unit tests for `boot.cljc` restructured persona-first boot flow & lazy-load diffing.
+  - Unit tests for layer reconciliation on persona switch, `default_save_state` load, and sign-out.
 
 ---
 
@@ -340,29 +368,30 @@ Deployments opt in explicitly (e.g., `tmag-kiosk` omits both). Register handlers
 
 ### Phase 1: Backend Auth & Data Model
 - [ ] Add `PyJWT[crypto]` to `backend/base_requirements.txt`.
-- [ ] Implement `KeycloakJWTAuthentication` and `/api/auth/config/`.
-- [ ] Add `AccessRole`, `Persona`, and `Layer.allowed_roles` models + migrations.
+- [ ] Implement `KeycloakJWTAuthentication`, set `REST_FRAMEWORK['DEFAULT_AUTHENTICATION_CLASSES']`, verify `custom_exception_handler` for 401/403, and add `/api/auth/config/`.
+- [ ] Add `AccessRole`, `Persona`, and `Layer.allowed_roles` models + migrations (verify `JSONField` on SQL Server).
 - [ ] Register models in Django Admin with clean UX and validation.
-- [ ] Add optional `keycloak` profile and dev realm JSON to `docker-compose.yml`.
+- [ ] Add optional `keycloak` profile (with refresh-token-enabled public client), dev realm JSON to `docker-compose.yml`, and a tracked `.env.example`.
 
 ### Phase 2: Server-Side Catalogue Filtering & Caching
 - [ ] Implement `backend/catalogue/visibility.py` (`permitted_personas`, `resolve_persona`, `permitted_layers`, `visible_layers`).
-- [ ] Wire `PersonaViewset` (`/api/personas/`) and `?persona=<slug>` filtering into `LayerViewset`, `CategoryViewset`, `RichLayerViewset`, `DynamicPillViewset`, `KeyedLayerViewset`, `RegionReportViewset`, and `habitat` layer-specific endpoints.
-- [ ] Update `LayerViewset` caching to key on `(persona, roles)` and invalidate on model changes.
-- [ ] Add comprehensive Django unit & API tests.
+- [ ] Wire `PersonaViewset` (`/api/personas/`), `POST /api/layers/check-restricted/`, `?id=` requirement on `SaveStateView`, and `?persona=<slug>` / `permitted_layers` filtering into `catalogue`, `habitat` (including `data_in_region` and `region_report_data`), and `nhat` viewsets.
+- [ ] Replace `"layer_list"` / `"nhatlayer_list"` cache keys with generation-counter `(gen, persona, roles)` keys invalidated on `post_save`/`post_delete`/`m2m_changed`; replace `@cache_page` on `layer_legend`, `cql_filter_values`, and `dynamic_pill_region_control_values` with post-auth internal caching.
+- [ ] Add comprehensive `manage.py test` unit & API tests.
 
 ### Phase 3: Frontend OIDC Auth & Effective Config
-- [ ] Add `oidc-client-ts` and implement `imas_seamap.auth.oidc` (init from `/api/auth/config/`, PKCE login/logout, callback handling, silent renewal).
+- [ ] Add `oidc-client-ts` and implement `imas_seamap.auth.oidc` (init from `/api/auth/config/`, PKCE + refresh-token renewal, `sessionStorage` state stash/restore across login & logout redirects).
 - [ ] Inject `Authorization: Bearer` header and `?persona=` query param into API requests.
-- [ ] Implement `imas_seamap.config.personas` (named UI presets) and `:effective/config` subscription; update `subs/features.cljs` and layout subscriptions to consume it.
-- [ ] Implement lazy loading of `boot/feature-contributions` when a persona enables a feature not yet loaded.
+- [ ] Add `:feature/personas` & `:feature/authentication` to `deployments.cljs` (`all-features`) and `configuration-driven-refactor-proposal.md`; support `:persona-features` superset in `handlers/registry.cljs`.
+- [ ] Implement `imas_seamap.config.personas` (named UI presets) and `(effective-config db)` / `:effective/config`; update `subs/features.cljs`, layout subs, and direct `[:deployment-config :features]` readers (`persisted_state.cljs`, `events.cljs`, `map/utils.cljs`).
+- [ ] Implement lazy loading of `boot/feature-contributions` when a persona enables a feature in the registered superset not yet loaded.
 
 ### Phase 4: Frontend Persona Lifecycle, UX & Sharing
-- [ ] Integrate persona selection into `boot.cljc` (URL/SaveState → `localStorage` → default public persona) and apply `default_map_state` on fresh boot.
-- [ ] Implement mid-session persona switching (server re-fetch + preserve map view + drop inaccessible active layers) and **"Reset to persona defaults"**.
+- [ ] Restructure `boot.cljc` to resolve OIDC session & extract persona slug (URL hash/`SaveState` > autosaved `seamap-app-state` > standalone `localStorage` > default public persona) before `:initialise-layers`, applying reconciled `default_map_state` on truly fresh boot.
+- [ ] Implement mid-session persona switching (server re-fetch + preserve map view + pure layer-reconciliation helper) and unify `:control/reset` (`re-boot`) with "Reset to persona defaults".
 - [ ] Add top-right `:control/persona-account` UI component and optional welcome-overlay persona showcase.
-- [ ] Add `[:personas :active-slug]` to `persisted_state.cljs` and build the unauthenticated restricted-link sign-in prompt.
-- [ ] Add frontend unit tests and end-to-end verification against the local Docker Compose Keycloak realm.
+- [ ] Add `[:personas :active-slug]` to `persisted_state.cljs` and build the restricted-link sign-in prompt (using persona `401` + `/api/layers/check-restricted/`).
+- [ ] Add node `:test` unit tests and end-to-end verification against the local Docker Compose Keycloak realm.
 
 ---
 

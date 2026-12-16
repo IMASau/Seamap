@@ -30,15 +30,15 @@ See [docs/personas-and-authentication-plan.md](../docs/personas-and-authenticati
 
 - Personas, catalogue visibility, and default map state live in **Django DB/Admin** alongside the layer catalogue so curators can manage them without rebuilding the frontend.
 - Optional UI overrides (`:features` and `:layout`) use **named CLJS presets** referenced by key from the Django `Persona`, plus optional JSON `:features-add` / `:features-remove` and `:layout` overrides merged reactively onto the deployment config.
-- If a persona enables a feature whose `boot.cljc` `feature-contributions` have not been fetched yet, those requests are loaded lazily.
+- Because `handlers/registry.cljs` registers handlers once at boot, each deployment declares its persona-allowable feature superset at boot and persona overrides are constrained to that superset. If a persona enables a feature in that superset whose `boot.cljc` `feature-contributions` have not been fetched yet, those requests are loaded lazily.
 
 ### 3. Security Separated from Curation, Enforced Server-Side
 
 - **Security** and **curation** are modeled separately:
-  - `Layer` defaults to public, or may be marked restricted to specific Keycloak roles/personas.
+  - `Layer` defaults to public, or may be marked restricted to specific Keycloak roles (`Layer.allowed_roles`).
   - Each `Persona` curates its catalogue by selecting `Category`s and/or individual `Layer`s, or by opting into "all permitted layers".
-- **Access control scope**: Initial enforcement is at the **Django catalogue API** level (omitting restricted layers and dependent `RichLayer`, `DynamicPill`, and `KeyedLayer` entries unless authorized), structured so WMS/tile proxying can be added later without changing the persona model.
-- **Server-side filtering**: Catalogue endpoints accept `?persona=<slug>` and filter on the server, re-fetching on persona switch or sign-in/sign-out. Response caches (such as `LayerViewset`'s `"layer_list"`) are keyed by `(persona_slug, authorized_role_set)`.
+- **Access control scope**: Initial enforcement is at the **Django catalogue API** level (omitting restricted layers and dependent `RichLayer`, `DynamicPill`, `KeyedLayer`, `habitat`, and `nhat` entries unless authorized), structured so WMS/tile proxying can be added later without changing the persona model.
+- **Server-side filtering**: Catalogue endpoints accept `?persona=<slug>` and filter on the server, re-fetching on persona switch or sign-in/sign-out. Response caches (such as `LayerViewset`'s `"layer_list"` and NHAT's `"nhatlayer_list"`) are keyed by `(generation, persona_slug, authorized_role_set)` so invalidation works on `DatabaseCache`.
 
 ### 4. Default Map State & Mid-Session Switching
 
@@ -54,7 +54,7 @@ See [docs/personas-and-authentication-plan.md](../docs/personas-and-authenticati
 
 ## Discussion and Tradeoffs
 
-- **SPA Bearer JWT vs. Django session BFF**: SPA PKCE + Bearer JWT avoids cross-origin `SameSite` cookie and CSRF friction between the static frontend and Django API (including local dev on separate ports) and keeps the API stateless. Tradeoff: tokens are managed in browser memory/sessionStorage via a standard OIDC library (e.g., `oidc-client-ts`), requiring careful CSP and XSS hygiene (already strengthened by `django-csp`).
+- **SPA Bearer JWT vs. Django session BFF**: SPA PKCE + Bearer JWT avoids cross-origin `SameSite` cookie and CSRF friction between the static frontend and Django API (including local dev on separate ports) and keeps the API stateless. Tradeoff: tokens are managed in browser memory/sessionStorage via a standard OIDC library (e.g., `oidc-client-ts`), the public Keycloak client must issue refresh tokens (since iframe silent renewal breaks under third-party cookie blocking), and the static SPA host's CSP must allow `connect-src` to Keycloak.
 - **Server-side `?persona=` filtering vs. client-side filtering**: Re-fetching catalogue endpoints on persona switch adds a short network round-trip, but keeps Django as the single source of truth for both security and curation across `Layer`, `Category`, `RichLayer`, `DynamicPill`, and `KeyedLayer`, avoiding duplicated filtering logic in ClojureScript.
 - **Catalogue-level gating vs. tile proxying**: Gating the catalogue API first delivers immediate value with minimal infrastructure risk and no tile-latency penalty. It does not prevent someone who already knows a public GeoServer URL from querying it directly; the design preserves a clean seam to introduce authenticated WMS/tile proxying later if strict data-plane enforcement is required.
 - **Preserving map state on persona switch**: Keeps users from losing exploratory work (and makes Keycloak redirect round-trips seamless), at the cost of requiring a clear "Reset to persona defaults" affordance when users want the persona's curated starting view.
