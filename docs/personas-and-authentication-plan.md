@@ -374,10 +374,10 @@ Deployments opt in explicitly (e.g., `tmag-kiosk` omits both). Register handlers
 - [x] Add optional `keycloak` profile (with refresh-token-enabled public client), dev realm JSON to `docker-compose.yml`, and a tracked `.env.example`.
 
 ### Phase 2: Server-Side Catalogue Filtering & Caching
-- [ ] Implement `backend/catalogue/visibility.py` (`permitted_personas`, `resolve_persona`, `permitted_layers`, `visible_layers`).
-- [ ] Wire `PersonaViewset` (`/api/personas/`), `POST /api/layers/check-restricted/`, `?id=` requirement on `SaveStateView`, and `?persona=<slug>` / `permitted_layers` filtering into `catalogue`, `habitat` (including `data_in_region` and `region_report_data`), and `nhat` viewsets.
-- [ ] Replace `"layer_list"` / `"nhatlayer_list"` cache keys with generation-counter `(gen, persona, roles)` keys invalidated on `post_save`/`post_delete`/`m2m_changed`; replace `@cache_page` on `layer_legend`, `cql_filter_values`, and `dynamic_pill_region_control_values` with post-auth internal caching.
-- [ ] Add comprehensive `manage.py test` unit & API tests.
+- [x] Implement `backend/catalogue/visibility.py` (`permitted_personas`, `resolve_persona`, `permitted_layers`, `visible_layers`).
+- [x] Wire `PersonaViewset` (`/api/personas/`), `POST /api/layers/check-restricted/`, `?id=` requirement on `SaveStateView`, and `?persona=<slug>` / `permitted_layers` filtering into `catalogue`, `habitat` (including `data_in_region` and `region_report_data`), and `nhat` viewsets.
+- [x] Replace `"layer_list"` / `"nhatlayer_list"` cache keys with generation-counter `(gen, persona, roles)` keys invalidated on `post_save`/`post_delete`/`m2m_changed`; replace `@cache_page` on `layer_legend`, `cql_filter_values`, and `dynamic_pill_region_control_values` with post-auth internal caching.
+- [x] Add comprehensive `manage.py test` unit & API tests.
 
 ### Phase 3: Frontend OIDC Auth & Effective Config
 - [ ] Add `oidc-client-ts` and implement `imas_seamap.auth.oidc` (init from `/api/auth/config/`, PKCE + refresh-token renewal, `sessionStorage` state stash/restore across login & logout redirects).
