@@ -367,11 +367,11 @@ Deployments opt in explicitly (e.g., `tmag-kiosk` omits both). Register handlers
 ## 6. Phased Implementation Roadmap
 
 ### Phase 1: Backend Auth & Data Model
-- [ ] Add `PyJWT[crypto]` to `backend/base_requirements.txt`.
-- [ ] Implement `KeycloakJWTAuthentication`, set `REST_FRAMEWORK['DEFAULT_AUTHENTICATION_CLASSES']`, verify `custom_exception_handler` for 401/403, and add `/api/auth/config/`.
-- [ ] Add `AccessRole`, `Persona`, and `Layer.allowed_roles` models + migrations (verify `JSONField` on SQL Server).
-- [ ] Register models in Django Admin with clean UX and validation.
-- [ ] Add optional `keycloak` profile (with refresh-token-enabled public client), dev realm JSON to `docker-compose.yml`, and a tracked `.env.example`.
+- [x] Add `PyJWT[crypto]` to `backend/base_requirements.txt`.
+- [x] Implement `KeycloakJWTAuthentication`, set `REST_FRAMEWORK['DEFAULT_AUTHENTICATION_CLASSES']`, verify `custom_exception_handler` for 401/403, and add `/api/auth/config/`.
+- [x] Add `AccessRole`, `Persona`, and `Layer.allowed_roles` models + migrations (verify `JSONField` on SQL Server).
+- [x] Register models in Django Admin with clean UX and validation.
+- [x] Add optional `keycloak` profile (with refresh-token-enabled public client), dev realm JSON to `docker-compose.yml`, and a tracked `.env.example`.
 
 ### Phase 2: Server-Side Catalogue Filtering & Caching
 - [ ] Implement `backend/catalogue/visibility.py` (`permitted_personas`, `resolve_persona`, `permitted_layers`, `visible_layers`).
