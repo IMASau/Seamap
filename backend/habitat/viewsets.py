@@ -14,13 +14,14 @@ import requests
 from requests.adapters import HTTPAdapter, Retry
 from shapely.geometry import box
 
-from catalogue import models, serializers
+from catalogue import models, serializers, visibility
 from catalogue.models import Layer, RegionReport, KeyedLayer, Pressure, RichLayer
 from catalogue.serializers import KeyedLayerSerializer, RegionReportSerializer, LayerSerializer, PressureSerializer
 from collections import defaultdict, namedtuple
 
 from django.conf import settings
 from django.contrib.gis.geos import GEOSGeometry
+from django.core.cache import cache
 from django.db import connections, ProgrammingError
 from django.db.models.functions import Coalesce
 from django.http import FileResponse
@@ -28,6 +29,7 @@ from django.views.decorators.cache import cache_page
 from rest_framework.decorators import action, api_view, renderer_classes
 from rest_framework.renderers import BaseRenderer, TemplateHTMLRenderer, JSONRenderer
 from rest_framework import status
+from rest_framework.exceptions import NotAuthenticated, NotFound, PermissionDenied
 from rest_framework.response import Response
 from rest_framework.reverse import reverse
 from rest_framework.request import Request
@@ -1023,7 +1025,15 @@ def subset(request):
     bounds_str = request.query_params.get('bounds')
     layer_id = request.query_params.get('layer_id')
 
-    table_name = Layer.objects.get(pk=layer_id).table_name
+    roles = visibility.get_request_roles(request)
+    layer = visibility.permitted_layers(roles).filter(pk=layer_id).first()
+    if layer is None:
+        if Layer.objects.filter(pk=layer_id).exists():
+            if visibility.is_request_authenticated(request):
+                raise PermissionDenied("You do not have permission to access this layer.")
+            raise NotAuthenticated("Authentication required to access this layer.")
+        raise NotFound("Layer not found.")
+    table_name = layer.table_name
 
     # ISA-68: cursor.columns() metadata is currently being returned as
     # tuples, instead of Row objects that can be accessed by name.
@@ -1341,9 +1351,13 @@ def region_report_data(request):
     network_region = RegionReport.objects.get(network=network, park=None)
     data["network"] = {'network': network_region.network, 'slug': network_region.slug}
 
-    # Add layers
+    # Add layers (filtered by caller's permitted layers)
+    roles = visibility.get_request_roles(request)
+    permitted_layer_ids = set(visibility.permitted_layers(roles).values_list('id', flat=True))
+
     keyed_layers = KeyedLayerSerializer(
         KeyedLayer.objects.filter(
+            layer_id__in=permitted_layer_ids,
             keyword__in=[
                 'data-report-minimap-panel1',
                 'data-report-minimap-panel1-boundary',
@@ -1377,7 +1391,10 @@ def region_report_data(request):
     data["public_layers"] = list(reversed([next(layer for layer in layers if layer["id"] == keyed_layer['layer']) for keyed_layer in keyed_layers if keyed_layer['keyword'] == 'data-report-minimap-panel2']))
     data["public_layers_boundary"] = [layer for layer in layers if layer['id'] in [keyed_layer['layer'] for keyed_layer in keyed_layers if keyed_layer['keyword'] == 'data-report-minimap-panel2-boundary']][0]
     data["app_boundary_layer"] = [layer for layer in layers if layer['id'] in [keyed_layer['layer'] for keyed_layer in keyed_layers if keyed_layer['keyword'] == ('amp-park' if park != None else 'amp-network')]][0]
-    data["pressures"] = PressureSerializer(Pressure.objects.filter(region_report=rr.id).prefetch_related('layer'), many=True).data
+    data["pressures"] = PressureSerializer(
+        Pressure.objects.filter(region_report=rr.id, layer_id__in=permitted_layer_ids).prefetch_related('layer'),
+        many=True,
+    ).data
 
     data["minimap_layers"] = [{'label': keyed_layer['description'], 'layer': next(layer for layer in layers if layer['id'] == keyed_layer['layer'])} for keyed_layer in keyed_layers if keyed_layer['keyword'] == 'data-report-minimap']
     data["imagery_minimap_layers"] = list(reversed([next(layer for layer in layers if layer["id"] == keyed_layer['layer']) for keyed_layer in keyed_layers if keyed_layer['keyword'] == 'data-report-imagery-minimap']))
@@ -1454,11 +1471,18 @@ def data_in_region(request):
     with connections['transects'].cursor() as cursor:
         cursor.execute(SQL_GET_DATA_IN_REGION, [select.wkt])
         layer_ids = [row[0] for row in cursor.fetchall()]
-    
+
+    roles = visibility.get_request_roles(request)
+    if 'persona' in request.query_params:
+        persona = visibility.resolve_persona(request)
+        allowed_ids = set(visibility.visible_layers(roles, persona).values_list('id', flat=True))
+    else:
+        allowed_ids = set(visibility.permitted_layers(roles).values_list('id', flat=True))
+    layer_ids = [lid for lid in layer_ids if lid in allowed_ids]
+
     return Response(layer_ids)
 
 @action(detail=False)
-@cache_page(60 * 15)
 @api_view()
 def cql_filter_values(request):
     for required in ['rich-layer-id']:
@@ -1468,34 +1492,49 @@ def cql_filter_values(request):
     params = {k: v or None for k, v in request.query_params.items()}
 
     try:
-        rich_layer = RichLayer.objects.get(id=params['rich-layer-id'])
-    except RichLayer.DoesNotExist as e:
+        rich_layer = RichLayer.objects.select_related('layer').get(id=params['rich-layer-id'])
+    except RichLayer.DoesNotExist:
         raise ValidationError({"message": "'{}' is not a valid rich layer".format(params['rich-layer-id'])})
+
+    roles = visibility.get_request_roles(request)
+    if not visibility.permitted_layers(roles).filter(id=rich_layer.layer_id).exists():
+        return Response(
+            {"detail": "You do not have permission to access this layer."},
+            status=status.HTTP_403_FORBIDDEN if visibility.is_request_authenticated(request) else status.HTTP_401_UNAUTHORIZED,
+        )
+
+    cache_key = f"cql_filter_values:{rich_layer.id}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return Response(cached)
+
     cql_properties = rich_layer.controls.values_list('cql_property', flat=True)
     
     # We can only request CQL filter values for WMS layers
     if rich_layer.layer.layer_type not in ['wms', 'wms-non-tiled']:
-        return Response({
+        payload = {
             'values': [],
             'filter_combinations': []
-        })
+        }
     else:
         try:
             cql_property_values = rich_layer.layer.cql_property_values(cql_properties)
         except Exception:
             # In the event the server is down, or the layer is unsupported, return an empty response
-            return Response({
+            payload = {
                 'values': [],
                 'filter_combinations': []
-            })
+            }
         else:
-            return Response({
+            payload = {
                 'values': cql_property_values['values'],
                 'filter_combinations': cql_property_values['value_combinations']
-            })
+            }
+
+    cache.set(cache_key, payload, timeout=60 * 15)
+    return Response(payload)
 
 @action(detail=False)
-@cache_page(60 * 15)
 @api_view()
 def dynamic_pill_region_control_values(request):
     for required in ['dynamic-pill-id']:
@@ -1503,25 +1542,53 @@ def dynamic_pill_region_control_values(request):
             raise ValidationError({"message": "Required parameter '{}' is missing".format(required)})
     params = {k: v or None for k, v in request.query_params.items()}
 
-    dynamic_pill = models.DynamicPill.objects.get(id=params['dynamic-pill-id'])
-    
-    layer = dynamic_pill.layers.all()[0]
-    if layer:
-        cql_property_values = layer.cql_property_values([dynamic_pill.region_control_cql_property])
-        return Response(cql_property_values['values'][0]['values'])
+    try:
+        dynamic_pill = models.DynamicPill.objects.get(id=params['dynamic-pill-id'])
+    except models.DynamicPill.DoesNotExist:
+        return Response({"detail": "Dynamic pill not found."}, status=status.HTTP_404_NOT_FOUND)
+
+    roles = visibility.get_request_roles(request)
+    layer = visibility.permitted_layers(roles, queryset=dynamic_pill.layers.all()).first()
+    if layer is None:
+        if dynamic_pill.layers.exists():
+            return Response(
+                {"detail": "You do not have permission to access this dynamic pill."},
+                status=status.HTTP_403_FORBIDDEN if visibility.is_request_authenticated(request) else status.HTTP_401_UNAUTHORIZED,
+            )
+        return Response([])
+
+    cache_key = f"dynamic_pill_region_control_values:{dynamic_pill.id}:{layer.id}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return Response(cached)
+
+    cql_property_values = layer.cql_property_values([dynamic_pill.region_control_cql_property])
+    payload = cql_property_values['values'][0]['values']
+    cache.set(cache_key, payload, timeout=60 * 15)
+    return Response(payload)
 
 
 @action(methods=['GET'], detail=False)
-@cache_page(60 * 15)
 @api_view()
 def layer_legend(request: Request, layer_id: int):
-    try:
-        layer = models.Layer.objects.get(id=layer_id)
-    except models.Layer.DoesNotExist:
+    roles = visibility.get_request_roles(request)
+    layer = visibility.permitted_layers(roles).filter(id=layer_id).first()
+    if layer is None:
+        if models.Layer.objects.filter(id=layer_id).exists():
+            return Response(
+                {"detail": "You do not have permission to access this layer."},
+                status=status.HTTP_403_FORBIDDEN if visibility.is_request_authenticated(request) else status.HTTP_401_UNAUTHORIZED,
+            )
         return Response("Layer not found", status=400)
-    
+
+    cache_key = f"layer_legend:{layer.id}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return Response(cached)
+
     try:
         legend = layer.get_legend()
+        cache.set(cache_key, legend, timeout=60 * 15)
         return Response(legend)
     except ValueError:
         return Response("No legend available for this layer", status=400)

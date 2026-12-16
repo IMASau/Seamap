@@ -3,6 +3,7 @@
 # Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 import catalogue.models as models
 import catalogue.serializers as serializers
+from catalogue import visibility
 
 from django.core.cache import cache
 from django.db.models import Prefetch, Value
@@ -26,31 +27,65 @@ class DescriptorViewset(viewsets.ReadOnlyModelViewSet):
     serializer_class = serializers.HabitatSerializer
 
 
+class PersonaViewset(viewsets.ReadOnlyModelViewSet):
+    serializer_class = serializers.PersonaSerializer
+    lookup_field = 'slug'
+
+    def get_queryset(self):
+        roles = visibility.get_request_roles(self.request)
+        return (
+            visibility.permitted_personas(roles)
+            .select_related('default_save_state', 'default_base_layer')
+            .prefetch_related('required_roles', 'default_layers')
+            .annotate(sort_key_null=Coalesce('sort_key', Value('zzzzzzzz')))
+            .order_by('sort_key_null', 'name')
+        )
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        roles = visibility.get_request_roles(self.request)
+        ctx['permitted_layer_ids'] = set(
+            visibility.permitted_layers(roles).values_list('id', flat=True)
+        )
+        return ctx
+
+
 class LayerViewset(viewsets.ReadOnlyModelViewSet):
-    queryset = models.Layer.objects.all().prefetch_related('category',
-                                                    'data_classification',
-                                                    'organisation',
-                                                    'server_type') \
-                                  .annotate(sort_key_null=Coalesce('sort_key', Value('zzzzzzzz'))) \
-                                  .order_by('sort_key_null', 'name')
+    queryset = (
+        models.Layer.objects.all()
+        .prefetch_related('category', 'data_classification', 'organisation', 'server_type')
+        .annotate(sort_key_null=Coalesce('sort_key', Value('zzzzzzzz')))
+        .order_by('sort_key_null', 'name')
+    )
     serializer_class = serializers.LayerSerializer
+
+    def get_queryset(self):
+        roles = visibility.get_request_roles(self.request)
+        persona = visibility.resolve_persona(self.request)
+        return (
+            visibility.visible_layers(roles, persona, queryset=models.Layer.objects.all())
+            .prefetch_related('category', 'data_classification', 'organisation', 'server_type')
+            .annotate(sort_key_null=Coalesce('sort_key', Value('zzzzzzzz')))
+            .order_by('sort_key_null', 'name')
+        )
 
     def list(self, request, *args, **kwargs):
         """
-        Override default list method to manually cache the response.
-        By manually caching the response, we can give it an infinite timeout, so the
-        cache may only be cleared by an explicit call to cache.clear()
+        Cache layer list responses keyed by (cache generation, persona, roles)
+        so DatabaseCache invalidates cleanly when Layer, Persona, or AccessRole changes.
         """
-        cache_key = "layer_list"
+        roles = visibility.get_request_roles(request)
+        persona = visibility.resolve_persona(request)
+        cache_key = visibility.layer_list_cache_key("layer_list", persona, roles)
 
         data = cache.get(cache_key)
         if data is not None:
             return Response(data)
 
         response = super().list(request, *args, **kwargs)
-
         cache.set(cache_key, response.data, timeout=None)
         return response
+
 
 class BaseLayerViewset(viewsets.ReadOnlyModelViewSet):
     queryset = models.BaseLayer.objects.all()
@@ -66,40 +101,82 @@ class CategoryViewset(viewsets.ReadOnlyModelViewSet):
     queryset = models.Category.objects.all()
     serializer_class = serializers.CategorySerializer
 
+    def get_queryset(self):
+        roles = visibility.get_request_roles(self.request)
+        persona = visibility.resolve_persona(self.request)
+        if persona is None:
+            return models.Category.objects.all()
+        visible_cat_ids = visibility.visible_layers(roles, persona).values_list('category_id', flat=True).distinct()
+        return models.Category.objects.filter(id__in=visible_cat_ids)
+
 
 class KeyedLayerViewset(viewsets.ReadOnlyModelViewSet):
     queryset = models.KeyedLayer.objects.all()
     serializer_class = serializers.KeyedLayerSerializer
 
+    def get_queryset(self):
+        roles = visibility.get_request_roles(self.request)
+        persona = visibility.resolve_persona(self.request)
+        visible_ids = visibility.visible_layers(roles, persona).values_list('id', flat=True)
+        return models.KeyedLayer.objects.filter(layer_id__in=visible_ids)
+
+
 class RichLayerViewset(viewsets.ReadOnlyModelViewSet):
-    queryset = models.RichLayer.objects.prefetch_related(
-        Prefetch(
-            'alternate_views',
-            queryset=models.RichLayerAlternateView.objects \
-                .annotate(sort_key_null=Coalesce('sort_key', Value('zzzzzzzz'))) \
-                .order_by('sort_key_null')
-        ),
-        Prefetch('timeline', queryset=models.RichLayerTimeline.objects.order_by('value')),
-        Prefetch(
-            'side_by_side_views',
-            queryset=models.RichLayerSideBySideView.objects \
-                .annotate(sort_key_null=Coalesce('sort_key', Value('zzzzzzzz'))) \
-                .order_by('sort_key_null')
-        ),
-        'controls'
-    ).all()
+    queryset = models.RichLayer.objects.all()
     serializer_class = serializers.RichLayerSerializer
+
+    def get_queryset(self):
+        roles = visibility.get_request_roles(self.request)
+        persona = visibility.resolve_persona(self.request)
+        visible_ids = list(visibility.visible_layers(roles, persona).values_list('id', flat=True))
+        return models.RichLayer.objects.filter(layer_id__in=visible_ids).prefetch_related(
+            Prefetch(
+                'alternate_views',
+                queryset=models.RichLayerAlternateView.objects.filter(layer_id__in=visible_ids)
+                .annotate(sort_key_null=Coalesce('sort_key', Value('zzzzzzzz')))
+                .order_by('sort_key_null'),
+            ),
+            Prefetch(
+                'timeline',
+                queryset=models.RichLayerTimeline.objects.filter(layer_id__in=visible_ids).order_by('value'),
+            ),
+            Prefetch(
+                'side_by_side_views',
+                queryset=models.RichLayerSideBySideView.objects.filter(layer_id__in=visible_ids)
+                .annotate(sort_key_null=Coalesce('sort_key', Value('zzzzzzzz')))
+                .order_by('sort_key_null'),
+            ),
+            'controls',
+        )
+
 
 class RegionReportViewset(viewsets.ReadOnlyModelViewSet):
     queryset = models.RegionReport.objects.all()
     serializer_class = serializers.RegionReportSerializer
 
+
 class DynamicPillViewset(viewsets.ReadOnlyModelViewSet):
-    queryset = models.DynamicPill.objects.prefetch_related('layers').all()
+    queryset = models.DynamicPill.objects.all()
     serializer_class = serializers.DynamicPillSerializer
 
-# SQL Views
+    def _visible_layer_ids(self):
+        if not hasattr(self, '_cached_visible_layer_ids'):
+            roles = visibility.get_request_roles(self.request)
+            persona = visibility.resolve_persona(self.request)
+            self._cached_visible_layer_ids = list(
+                visibility.visible_layers(roles, persona).values_list('id', flat=True)
+            )
+        return self._cached_visible_layer_ids
 
-class AmpDepthZonesViewset(viewsets.ReadOnlyModelViewSet):
-    queryset = models.AmpDepthZones.objects.all()
-    serializer_class = serializers.AmpDepthZonesSerializer
+    def get_queryset(self):
+        visible_ids = self._visible_layer_ids()
+        return (
+            models.DynamicPill.objects.filter(layers__id__in=visible_ids)
+            .prefetch_related('layers')
+            .distinct()
+        )
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        ctx['visible_layer_ids'] = self._visible_layer_ids()
+        return ctx

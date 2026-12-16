@@ -2,6 +2,7 @@
 Viewsets for Natural Hazards Atlas API endpoints.
 """
 import catalogue.models
+from catalogue import visibility
 from . import models, serializers
 
 import re
@@ -9,8 +10,7 @@ import requests
 from django.core.cache import cache
 from django.db.models import F, Prefetch, Value
 from django.db.models.functions import Coalesce
-from django.views.decorators.cache import cache_page
-from rest_framework import viewsets
+from rest_framework import status, viewsets
 from rest_framework.decorators import action, api_view
 from rest_framework.response import Response
 from rest_framework.request import Request
@@ -46,13 +46,38 @@ class LayerViewset(viewsets.ReadOnlyModelViewSet):
         .order_by('sort_key_null', 'name')
     serializer_class = serializers.LayerSerializer
 
+    def get_queryset(self):
+        roles = visibility.get_request_roles(self.request)
+        persona = visibility.resolve_persona(self.request)
+        return (
+            visibility.visible_layers(roles, persona, queryset=catalogue.models.Layer.objects.all())
+            .prefetch_related(
+                'category',
+                'data_classification',
+                'organisation',
+                'server_type',
+                Prefetch(
+                    'hazardlayer__datasets',
+                    queryset=models.HazardLayerDataset.objects.select_related(
+                        'cmip_phase',
+                        'scientific_model',
+                        'scenario',
+                        'season',
+                    ),
+                ),
+            )
+            .select_related('hazardlayer')
+            .annotate(sort_key_null=Coalesce('sort_key', Value('zzzzzzzz')))
+            .order_by('sort_key_null', 'name')
+        )
+
     def list(self, request, *args, **kwargs):
         """
-        Override default list method to manually cache the response.
-        By manually caching the response, we can give it an infinite timeout, so the
-        cache may only be cleared by an explicit call to cache.clear()
+        Cache NHAT layer list responses keyed by (cache generation, persona, roles).
         """
-        cache_key = "nhatlayer_list"
+        roles = visibility.get_request_roles(request)
+        persona = visibility.resolve_persona(request)
+        cache_key = visibility.layer_list_cache_key("nhatlayer_list", persona, roles)
 
         data = cache.get(cache_key)
         if data is not None:
@@ -136,23 +161,33 @@ def _get_nhat_thredds_legend(layer: catalogue.models.Layer) -> str:
 
 
 @action(methods=['GET'], detail=False)
-@cache_page(60 * 15)
 @api_view()
-def layer_legend(_request: Request, layer_id: int) -> Response:
+def layer_legend(request: Request, layer_id: int) -> Response:
     """
     Get the legend for a layer in Natural Hazards Atlas.
-    Based on the base layer_legend API view in habitat.viewsets, but modified to...
+    Validates caller permissions before returning/caching the legend.
     """
-    try:
-        layer = catalogue.models.Layer.objects.get(id=layer_id)
-    except catalogue.models.Layer.DoesNotExist:
+    roles = visibility.get_request_roles(request)
+    layer = visibility.permitted_layers(roles).filter(id=layer_id).first()
+    if layer is None:
+        if catalogue.models.Layer.objects.filter(id=layer_id).exists():
+            return Response(
+                {"detail": "You do not have permission to access this layer."},
+                status=status.HTTP_403_FORBIDDEN if visibility.is_request_authenticated(request) else status.HTTP_401_UNAUTHORIZED,
+            )
         return Response("Layer not found", status=400)
+
+    cache_key = f"nhat_layer_legend:{layer.id}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return Response(cached)
 
     try:
         if layer.server_type.name == 'thredds':
             legend = _get_nhat_thredds_legend(layer)
         else:
             legend = layer.get_legend()
+        cache.set(cache_key, legend, timeout=60 * 15)
         return Response(legend)
     except ValueError:
         return Response("No legend available for this layer", status=400)

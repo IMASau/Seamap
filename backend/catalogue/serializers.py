@@ -72,7 +72,7 @@ class LayerSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = models.Layer
-        exclude = ('minx', 'miny', 'maxx', 'maxy', 'sort_key', 'regenerate_preview')
+        exclude = ('minx', 'miny', 'maxx', 'maxy', 'sort_key', 'regenerate_preview', 'allowed_roles')
 
 
 class BaseLayerGroupSerializer(serializers.ModelSerializer):
@@ -182,8 +182,11 @@ class DynamicPillSerializer(serializers.ModelSerializer):
         }
     
     def get_layers(self, obj):
-        dynamic_pill_layers = models.DynamicPillLayer.objects.filter(dynamic_pill=obj)
-        return DynamicPillLayerSerializer(dynamic_pill_layers, many=True).data
+        qs = models.DynamicPillLayer.objects.filter(dynamic_pill=obj)
+        visible_layer_ids = self.context.get('visible_layer_ids')
+        if visible_layer_ids is not None:
+            qs = qs.filter(layer_id__in=visible_layer_ids)
+        return DynamicPillLayerSerializer(qs, many=True).data
 
     class Meta:
         model = models.DynamicPill
@@ -203,3 +206,45 @@ class AmpDepthZonesSerializer(serializers.ModelSerializer):
     class Meta:
         model = models.AmpDepthZones
         fields = '__all__'
+
+
+class PersonaSerializer(serializers.ModelSerializer):
+    is_public = serializers.SerializerMethodField()
+    default_map_state = serializers.SerializerMethodField()
+
+    def get_is_public(self, obj):
+        return len(obj.required_roles.all()) == 0
+
+    def get_default_map_state(self, obj):
+        permitted_ids = self.context.get('permitted_layer_ids')
+        default_layers = obj.default_layers.all()
+        if permitted_ids is not None:
+            layer_ids = [layer.id for layer in default_layers if layer.id in permitted_ids]
+        else:
+            layer_ids = [layer.id for layer in default_layers]
+
+        center = None
+        if obj.default_center_lat is not None and obj.default_center_lng is not None:
+            center = [obj.default_center_lat, obj.default_center_lng]
+
+        return {
+            'save_state_hash': obj.default_save_state.hashstate if obj.default_save_state else None,
+            'layer_ids': layer_ids,
+            'base_layer_id': obj.default_base_layer_id,
+            'center': center,
+            'zoom': obj.default_zoom,
+        }
+
+    class Meta:
+        model = models.Persona
+        fields = (
+            'slug',
+            'name',
+            'description',
+            'icon',
+            'is_default',
+            'is_public',
+            'default_map_state',
+            'ui_preset',
+            'ui_overrides',
+        )

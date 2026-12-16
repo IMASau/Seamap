@@ -29,6 +29,7 @@ router.register(r'keyedlayers', viewsets.KeyedLayerViewset)
 router.register(r'richlayers', viewsets.RichLayerViewset)
 router.register(r'regionreports', viewsets.RegionReportViewset)
 router.register(r'dynamicpills', viewsets.DynamicPillViewset)
+router.register(r'personas', viewsets.PersonaViewset, basename='persona')
 
 urlpatterns = [
     path('tinymce/', include('tinymce.urls')),
@@ -48,6 +49,7 @@ urlpatterns = [
     re_path(r'^api/layerlegend/(?P<layer_id>[^/.]+)', habitat_viewsets.layer_legend, name='layer_legend'),
     re_path(r'^api/siteconfiguration', webapp.viewsets.site_configuration, name='site_configuration'),
     path('api/auth/config/', webapp.viewsets.auth_config, name='auth_config'),
+    path('api/layers/check-restricted/', views.check_restricted_layers, name='check_restricted_layers'),
     re_path(r'^api/savestates', views.SaveStateView.as_view()),
     re_path(r'^api/squidleannotationsdata', views.SquidleAnnotationsDataView.as_view()),
     re_path(r'^admin/', admin.site.urls),

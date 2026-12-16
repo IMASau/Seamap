@@ -1,15 +1,41 @@
-from catalogue import models, serializers
+from catalogue import models, serializers, visibility
 from django.shortcuts import get_object_or_404
+from rest_framework.decorators import api_view
 from rest_framework.exceptions import ValidationError
 from rest_framework.generics import ListCreateAPIView, RetrieveAPIView
+from rest_framework.response import Response
 
 
 class SaveStateView(ListCreateAPIView):
     serializer_class = serializers.SaveStateSerializer
 
     def get_queryset(self):
-        id = self.request.query_params.get("id")
-        return models.SaveState.objects.filter(id=id) if id else models.SaveState.objects.all()
+        save_id = self.request.query_params.get("id")
+        if not save_id:
+            raise ValidationError({"detail": "Query parameter 'id' is required."})
+        return models.SaveState.objects.filter(id=save_id)
+
+
+@api_view(["POST"])
+def check_restricted_layers(request):
+    """Return a single boolean indicating whether any requested layer ID exists and is restricted for the caller."""
+    layer_ids = request.data.get("layer_ids")
+    if not isinstance(layer_ids, list) or not all(
+        isinstance(x, int) and not isinstance(x, bool) for x in layer_ids
+    ):
+        raise ValidationError({"layer_ids": "Expected a list of integer layer IDs."})
+
+    if not layer_ids:
+        return Response({"any_restricted": False})
+
+    roles = visibility.get_request_roles(request)
+    permitted_ids = visibility.permitted_layers(roles).values_list("id", flat=True)
+    any_restricted = (
+        models.Layer.objects.filter(id__in=layer_ids)
+        .exclude(id__in=permitted_ids)
+        .exists()
+    )
+    return Response({"any_restricted": any_restricted})
 
 
 # Not really catalogue views - are they better put somewhere else (e.g. sql app?)
