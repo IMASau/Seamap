@@ -91,8 +91,25 @@ TEMPLATES = [
 ]
 
 REST_FRAMEWORK = {
-    'EXCEPTION_HANDLER': 'webapp.handlers.custom_exception_handler'
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'webapp.auth.KeycloakJWTAuthentication',
+    ],
+    'EXCEPTION_HANDLER': 'webapp.handlers.custom_exception_handler',
 }
+
+# Keycloak OIDC / JWT authentication settings (override in local_settings.py / env)
+KEYCLOAK_ENABLED = False
+KEYCLOAK_ISSUER = ''
+KEYCLOAK_CLIENT_ID = ''
+KEYCLOAK_AUDIENCE = None
+KEYCLOAK_JWKS_URL = ''
+KEYCLOAK_JWKS_CACHE_SECONDS = 3600
+KEYCLOAK_ALGORITHMS = ('RS256',)
+KEYCLOAK_ROLE_CLAIMS = (
+    'realm_access.roles',
+    'resource_access.{client_id}.roles',
+    'groups',
+)
 
 WSGI_APPLICATION = 'webapp.wsgi.application'
 

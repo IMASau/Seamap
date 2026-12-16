@@ -75,3 +75,11 @@ IS_PRODUCTION = env_bool('IS_PRODUCTION', False)
 
 # Human-readable app name for emails.
 SITE_NAME = os.environ.get('SITE_NAME', 'Seamap Australia')
+
+# Keycloak OIDC / JWT authentication
+KEYCLOAK_ENABLED = env_bool('KEYCLOAK_ENABLED', False)
+KEYCLOAK_ISSUER = os.environ.get('KEYCLOAK_ISSUER', '')
+KEYCLOAK_CLIENT_ID = os.environ.get('KEYCLOAK_CLIENT_ID', '')
+KEYCLOAK_AUDIENCE = os.environ.get('KEYCLOAK_AUDIENCE') or None
+KEYCLOAK_JWKS_URL = os.environ.get('KEYCLOAK_JWKS_URL', '')
+KEYCLOAK_JWKS_CACHE_SECONDS = int(os.environ.get('KEYCLOAK_JWKS_CACHE_SECONDS', '3600'))

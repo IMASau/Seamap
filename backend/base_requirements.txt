@@ -29,3 +29,4 @@ xarray==2024.7.0
 h5netcdf==1.8.1
 h5py==3.14.0
 cftime==1.6.4.post1
+PyJWT[crypto]==2.15.1
