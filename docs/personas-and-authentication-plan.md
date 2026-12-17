@@ -387,11 +387,11 @@ Deployments opt in explicitly (e.g., `tmag-kiosk` omits both). Register handlers
 - [x] Implement lazy loading of `boot/feature-contributions` when a persona enables a feature in the registered superset not yet loaded.
 
 ### Phase 4: Frontend Persona Lifecycle, UX & Sharing
-- [ ] Restructure `boot.cljc` to resolve OIDC session & extract persona slug (URL hash/`SaveState` > autosaved `seamap-app-state` > standalone `localStorage` > default public persona) before `:initialise-layers`, applying reconciled `default_map_state` on truly fresh boot.
-- [ ] Implement mid-session persona switching (server re-fetch + preserve map view + pure layer-reconciliation helper) and unify `:control/reset` (`re-boot`) with "Reset to persona defaults".
-- [ ] Add top-right `:control/persona-account` UI component and optional welcome-overlay persona showcase.
-- [ ] Add `[:personas :active-slug]` to `persisted_state.cljs` and build the restricted-link sign-in prompt (using persona `401` + `/api/layers/check-restricted/`).
-- [ ] Add node `:test` unit tests and end-to-end verification against the local Docker Compose Keycloak realm.
+- [x] Restructure `boot.cljc` to resolve OIDC session & extract persona slug (URL hash/`SaveState` > autosaved `seamap-app-state` > standalone `localStorage` > default public persona) before `:initialise-layers`, applying reconciled `default_map_state` on truly fresh boot.
+- [x] Implement mid-session persona switching (server re-fetch + preserve map view + pure layer-reconciliation helper) and unify `:control/reset` (`re-boot`) with "Reset to persona defaults".
+- [x] Add top-right `:control/persona-account` UI component and optional welcome-overlay persona showcase.
+- [x] Add `[:personas :active-slug]` to `persisted_state.cljs` and build the restricted-link sign-in prompt (using persona `401` + `/api/layers/check-restricted/`).
+- [x] Add node `:test` unit tests and end-to-end verification against the local Docker Compose Keycloak realm.
 
 ---
 
