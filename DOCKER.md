@@ -69,6 +69,72 @@ sample users (`researcher`/`researcher`, `manager`/`manager`, `poweruser`/`power
 Enable it in `.env` by setting `KEYCLOAK_ENABLED=True` and uncommenting the
 `KEYCLOAK_*` variables from `.env.example`, then restart the `backend` service.
 
+## Local SQL Server (optional)
+
+To run against a local SQL Server container instead of the remote UTAS database
+(handy for offline development or testing migrations before touching staging),
+start the optional `db` profile (combine with `--profile auth` for Keycloak too):
+
+```sh
+docker compose --profile db up -d sqlserver
+```
+
+### Seeding from the testing database
+
+1. **Dump from the testing database** (while `.env` still points at the remote
+   testing DB, and excluding unmanaged SQL views and auto-generated Django tables
+   that cause FK / duplicate-key errors on `loaddata`):
+
+   ```sh
+   docker compose exec backend python manage.py dumpdata \
+     webapp.SiteConfiguration \
+     catalogue \
+     --exclude catalogue.AmpDepthZones \
+     --exclude catalogue.SquidleAnnotationsDataView \
+     --indent 2 \
+     -o /app/dev_dump.json
+   ```
+
+   *(Add `--exclude catalogue.SaveState` if you don't want historical saved
+   states, or `--exclude catalogue.SquidleAnnotationsData` to keep the dump
+   smaller.)*
+
+2. **Create the local database** inside the `sqlserver` container:
+
+   ```sh
+   docker compose exec sqlserver /opt/mssql-tools18/bin/sqlcmd \
+     -S localhost -U sa -P "${LOCAL_DB_PASSWORD:-SeamapDev!123}" -C \
+     -Q "IF DB_ID('seamap') IS NULL CREATE DATABASE [seamap];"
+   ```
+
+3. **Point `.env` at the local container** and restart `backend`:
+
+   ```dotenv
+   DB_HOST=sqlserver
+   DB_NAME=seamap
+   DB_USER=sa
+   DB_PASSWORD=SeamapDev!123
+   ```
+
+   ```sh
+   docker compose --profile db up -d backend
+   ```
+
+4. **Run migrations, create the cache table, load the fixture, and create a local admin**:
+
+   ```sh
+   docker compose exec backend python manage.py migrate --run-syncdb
+   docker compose exec backend python manage.py createcachetable
+   docker compose exec backend python manage.py loaddata /app/dev_dump.json
+   docker compose exec backend python manage.py createsuperuser
+   ```
+
+   *(Note: `--run-syncdb` is required because `webapp` has no `migrations/`
+   directory, so plain `migrate` skips creating `webapp_siteconfiguration`. If
+   the `sql` app's `RunSQL` migrations expect spatial/transect tables that only
+   exist in the remote DB, migrate the ORM apps individually and finish with
+   `migrate --run-syncdb`.)*
+
 ## Frontend assets (first checkout)
 
 `yarn watch` only compiles ClojureScript. On a fresh checkout you also need to
