@@ -380,11 +380,11 @@ Deployments opt in explicitly (e.g., `tmag-kiosk` omits both). Register handlers
 - [x] Add comprehensive `manage.py test` unit & API tests.
 
 ### Phase 3: Frontend OIDC Auth & Effective Config
-- [ ] Add `oidc-client-ts` and implement `imas_seamap.auth.oidc` (init from `/api/auth/config/`, PKCE + refresh-token renewal, `sessionStorage` state stash/restore across login & logout redirects).
-- [ ] Inject `Authorization: Bearer` header and `?persona=` query param into API requests.
-- [ ] Add `:feature/personas` & `:feature/authentication` to `deployments.cljs` (`all-features`) and `configuration-driven-refactor-proposal.md`; support `:persona-features` superset in `handlers/registry.cljs`.
-- [ ] Implement `imas_seamap.config.personas` (named UI presets) and `(effective-config db)` / `:effective/config`; update `subs/features.cljs`, layout subs, and direct `[:deployment-config :features]` readers (`persisted_state.cljs`, `events.cljs`, `map/utils.cljs`).
-- [ ] Implement lazy loading of `boot/feature-contributions` when a persona enables a feature in the registered superset not yet loaded.
+- [x] Add `oidc-client-ts` and implement `imas_seamap.auth.oidc` (init from `/api/auth/config/`, PKCE + refresh-token renewal, `sessionStorage` state stash/restore across login & logout redirects).
+- [x] Inject `Authorization: Bearer` header and `?persona=` query param into API requests.
+- [x] Add `:feature/personas` & `:feature/authentication` to `deployments.cljs` (`all-features`) and `configuration-driven-refactor-proposal.md`; support `:persona-features` superset in `handlers/registry.cljs`.
+- [x] Implement `imas_seamap.config.personas` (named UI presets) and `(effective-config db)` / `:effective/config`; update `subs/features.cljs`, layout subs, and direct `[:deployment-config :features]` readers (`persisted_state.cljs`, `events.cljs`, `map/utils.cljs`).
+- [x] Implement lazy loading of `boot/feature-contributions` when a persona enables a feature in the registered superset not yet loaded.
 
 ### Phase 4: Frontend Persona Lifecycle, UX & Sharing
 - [ ] Restructure `boot.cljc` to resolve OIDC session & extract persona slug (URL hash/`SaveState` > autosaved `seamap-app-state` > standalone `localStorage` > default public persona) before `:initialise-layers`, applying reconciled `default_map_state` on truly fresh boot.
