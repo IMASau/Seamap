@@ -132,8 +132,8 @@ class AccessRole(models.Model):
 class Layer(models.Model):
     name = models.CharField(max_length = 200)
     server_url = models.URLField(max_length = 200)
-    legend_url = models.URLField(max_length = 250, null=True, blank=True)
-    layer_name = models.CharField(max_length = 200)
+    legend_url = models.URLField(max_length = 400, null=True, blank=True)
+    layer_name = models.CharField(max_length = 800, null=True)
     detail_layer = models.CharField(max_length = 200, blank=True, null=True)
     table_name = models.CharField(max_length = 200, blank=True, null=True)
     category = models.ForeignKey(Category, on_delete=models.PROTECT)
@@ -161,7 +161,7 @@ class Layer(models.Model):
             </ol>
         """
     )
-    keywords = models.CharField(max_length = 400, null=True, blank=True)
+    keywords = models.CharField(max_length = 1000, null=True, blank=True)
     style = models.CharField(max_length=200, null=True, blank=True)
     layer_type = models.CharField(
         max_length=200,
