@@ -8,8 +8,10 @@
             [re-frame.core :as re-frame]
             [re-frame.db]
             [imas-seamap.api :as api]
+            [imas-seamap.boot :as boot]
             [imas-seamap.config.deployments :as deployments]
             [imas-seamap.config.personas :as personas-cfg]
+            [imas-seamap.persisted-state :as persisted-state]
             [imas-seamap.subs.features]
             [imas-seamap.subs.branding]))
 
@@ -121,3 +123,71 @@
                                       {:method :get :uri "http://api/layers/"})]
         (is (= "http://api/layers/?persona=public" (:uri req)))
         (is (nil? (:headers req)))))))
+
+(deftest resolve-initial-persona-precedence-test
+  (let [personas [{:slug "public" :is_default true}
+                  {:slug "educator" :is_default false}
+                  {:slug "researcher" :is_default false}]]
+    (testing "1. URL slug wins over everything else"
+      (is (= {:slug "researcher" :missing-url-slug? false}
+             (personas-cfg/resolve-initial-persona
+              {:personas-list personas
+               :url-slug      "researcher"
+               :autosave-slug "educator"
+               :stored-slug   "public"
+               :fresh-boot?   false}))))
+
+    (testing "Missing/restricted URL slug flags :missing-url-slug? true and falls back"
+      (is (= {:slug "public" :missing-url-slug? true}
+             (personas-cfg/resolve-initial-persona
+              {:personas-list personas
+               :url-slug      "secret-manager"
+               :stored-slug   "educator"
+               :fresh-boot?   false}))))
+
+    (testing "2. Autosave slug beats standalone stored-slug"
+      (is (= {:slug "educator" :missing-url-slug? false}
+             (personas-cfg/resolve-initial-persona
+              {:personas-list personas
+               :autosave-slug "educator"
+               :stored-slug   "researcher"
+               :fresh-boot?   false}))))
+
+    (testing "3. Standalone stored-slug applies on a truly fresh boot"
+      (is (= {:slug "educator" :missing-url-slug? false}
+             (personas-cfg/resolve-initial-persona
+              {:personas-list personas
+               :stored-slug   "educator"
+               :fresh-boot?   true}))))
+
+    (testing "4. Falls back to default public persona when nothing else applies"
+      (is (= {:slug "public" :missing-url-slug? false}
+             (personas-cfg/resolve-initial-persona
+              {:personas-list personas
+               :fresh-boot?   true}))))))
+
+(deftest boot-flow-sequences-auth-and-personas-before-layers-test
+  (let [opts (boot/options {:features #{:feature/authentication :feature/personas}
+                            :branding {}})
+        flow (boot/flow opts :hash-state "H")
+        rule-for (fn [ev] (first (filter #(= ev (:events %)) (:rules flow))))]
+    (is (= [:auth/fetch-config] (:dispatch (rule-for :construct-urls))))
+    (is (= [:load-hash-state "H"] (:dispatch (rule-for :auth/oidc-ready))))
+    (is (= [:personas/fetch] (:dispatch (rule-for :load-hash-state))))
+    (is (= [:initialise-layers] (:dispatch (rule-for :personas/ready))))
+    (is (some #(= [:map/initialise-display] (first (:dispatch-n %))) (:rules flow)))
+    (is (some #(= [:personas/post-boot] (last (:dispatch-n %))) (:rules flow)))))
+
+(deftest persisted-state-round-trips-persona-slug-test
+  (let [db {:deployment-config {:features #{:feature/personas}}
+            :personas          {:active-slug "educator"}
+            :map               {:active-layers [] :active-base-layer nil}
+            :story-maps        {:featured-map nil}
+            :layer-state       {:legend-shown #{} :opacity {}}}
+        encoded (persisted-state/encode-state db)]
+    (is (= "educator"
+           (get-in (persisted-state/parse-state encoded #{:feature/personas})
+                   [:personas :active-slug])))
+    (is (nil?
+         (get-in (persisted-state/parse-state encoded #{})
+                 [:personas :active-slug])))))

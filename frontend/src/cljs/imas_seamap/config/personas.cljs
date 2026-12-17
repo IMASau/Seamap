@@ -174,3 +174,48 @@
                 (update acc :removed conj layer)))
             {:kept [] :removed []}
             active-layers)))
+
+;;; =============================================================================
+;;; Initial Persona Precedence & Catalogue Refresh Specs
+;;; =============================================================================
+
+(defn resolve-initial-persona
+  "Pick the initial persona slug from `personas-list` using strict 4-level precedence:
+   1. `url-slug` (from URL #hash or ?save= SaveState)
+   2. `autosave-slug` (from autosaved seamap-app-state in localStorage)
+   3. `stored-slug` (standalone localStorage persona key, only when `fresh-boot?` is true)
+   4. Default public persona (`:is_default true` in `personas-list`)
+
+   Returns `{:slug <string-or-nil> :missing-url-slug? <boolean>}`."
+  [{:keys [personas-list url-slug autosave-slug stored-slug fresh-boot?]}]
+  (let [available         (set (map :slug personas-list))
+        default-slug      (or (some #(when (:is_default %) (:slug %)) personas-list)
+                              (:slug (first personas-list)))
+        missing-url-slug? (boolean (and (seq url-slug) (not (contains? available url-slug))))
+        chosen            (cond
+                            (and (seq url-slug) (contains? available url-slug))
+                            url-slug
+
+                            (and (seq autosave-slug) (contains? available autosave-slug))
+                            autosave-slug
+
+                            (and fresh-boot? (seq stored-slug) (contains? available stored-slug))
+                            stored-slug
+
+                            :else
+                            default-slug)]
+    {:slug              chosen
+     :missing-url-slug? missing-url-slug?}))
+
+(defn catalogue-refresh-requests
+  "Request specs to re-fetch persona-scoped catalogue endpoints when switching
+   personas or after sign-in/sign-out."
+  [enabled-features]
+  (let [enabled (set enabled-features)]
+    (cond-> [{:url :layer-url         :on-success [:personas/layers-refreshed]}
+             {:url :category-url      :on-success [:map/update-categories]}
+             {:url :keyed-layers-url  :on-success [:map/update-keyed-layers]}
+             {:url :rich-layers-url   :on-success [:map/update-rich-layers]}
+             {:url :dynamic-pills-url :on-success [:update-dynamic-pills]}]
+      (enabled :feature/state-of-knowledge)
+      (conj {:url :region-reports-url :on-success [:map/update-region-reports]}))))
