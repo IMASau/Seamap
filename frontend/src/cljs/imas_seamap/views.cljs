@@ -1083,40 +1083,45 @@
 ;;; [:layout :floating-pills] without the container knowing about SOK etc.
 
 (defn state-of-knowledge-pill []
-  (let [boundaries      @(re-frame/subscribe [:sok/boundaries])
-        active-boundary @(re-frame/subscribe [:sok/active-boundary])
-        open-pill       @(re-frame/subscribe [:ui/open-pill])]
-    [floating-state-of-knowledge-pill
-     {:expanded?       (= open-pill "state-of-knowledge")
-      :boundaries      boundaries
-      :active-boundary active-boundary}]))
+  (when @(re-frame/subscribe [:feature/enabled? :feature/state-of-knowledge])
+    (let [boundaries      @(re-frame/subscribe [:sok/boundaries])
+          active-boundary @(re-frame/subscribe [:sok/active-boundary])
+          open-pill       @(re-frame/subscribe [:ui/open-pill])]
+      [floating-state-of-knowledge-pill
+       {:expanded?       (= open-pill "state-of-knowledge")
+        :boundaries      boundaries
+        :active-boundary active-boundary}])))
 
 (defn boundaries-pill
   "Shown while the State of Knowledge panel is open with a boundary selected."
   []
-  (let [state-of-knowledge-open? @(re-frame/subscribe [:sok/open?])
-        valid-boundaries         @(re-frame/subscribe [:sok/valid-boundaries])
-        active-boundary          @(re-frame/subscribe [:sok/active-boundary])
-        open-pill                @(re-frame/subscribe [:ui/open-pill])]
-    (when (and state-of-knowledge-open? active-boundary)
-      [floating-boundaries-pill
-       (merge
-        valid-boundaries
-        {:expanded?       (= open-pill "boundaries")
-         :active-boundary active-boundary})])))
+  (when (and @(re-frame/subscribe [:feature/enabled? :feature/state-of-knowledge])
+             @(re-frame/subscribe [:feature/enabled? :feature/boundaries-pill]))
+    (let [state-of-knowledge-open? @(re-frame/subscribe [:sok/open?])
+          valid-boundaries         @(re-frame/subscribe [:sok/valid-boundaries])
+          active-boundary          @(re-frame/subscribe [:sok/active-boundary])
+          open-pill                @(re-frame/subscribe [:ui/open-pill])]
+      (when (and state-of-knowledge-open? active-boundary)
+        [floating-boundaries-pill
+         (merge
+          valid-boundaries
+          {:expanded?       (= open-pill "boundaries")
+           :active-boundary active-boundary})]))))
 
 (defn zones-pill
   "Shown while the State of Knowledge panel is open on an AMP boundary."
   []
-  (let [state-of-knowledge-open? @(re-frame/subscribe [:sok/open?])
-        valid-boundaries         @(re-frame/subscribe [:sok/valid-boundaries])
-        active-boundary          @(re-frame/subscribe [:sok/active-boundary])
-        open-pill                @(re-frame/subscribe [:ui/open-pill])]
-    (when (and state-of-knowledge-open? (= (:id active-boundary) "amp"))
-      [floating-zones-pill
-       (merge
-        valid-boundaries
-        {:expanded? (= open-pill "zones")})])))
+  (when (and @(re-frame/subscribe [:feature/enabled? :feature/state-of-knowledge])
+             @(re-frame/subscribe [:feature/enabled? :feature/zones-pill]))
+    (let [state-of-knowledge-open? @(re-frame/subscribe [:sok/open?])
+          valid-boundaries         @(re-frame/subscribe [:sok/valid-boundaries])
+          active-boundary          @(re-frame/subscribe [:sok/active-boundary])
+          open-pill                @(re-frame/subscribe [:ui/open-pill])]
+      (when (and state-of-knowledge-open? (= (:id active-boundary) "amp"))
+        [floating-zones-pill
+         (merge
+          valid-boundaries
+          {:expanded? (= open-pill "zones")})]))))
 
 (defn dynamic-pills
   "One pill per dynamic pill that has active layers."
