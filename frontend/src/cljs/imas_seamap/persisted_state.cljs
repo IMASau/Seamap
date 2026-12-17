@@ -126,6 +126,14 @@
    {:paths [[:display :side-by-side :active?]
             [:display :side-by-side :split-ratio]]}
 
+   :feature/personas
+   {:paths  [[:personas :active-slug]]
+    :loaded [[:personas]
+             [:boot]]}
+
+   :feature/authentication
+   {:loaded [[:auth]]}
+
    :feature/hazard-layers
    {:loaded [[:current-view :cmip-phases]
              [:current-view :models]
@@ -140,7 +148,7 @@
 
 (def contribution-order
   [:feature/state-of-knowledge :feature/pinned-legends :feature/time-dimension
-   :feature/side-by-side-maps :feature/hazard-layers])
+   :feature/side-by-side-maps :feature/personas :feature/authentication :feature/hazard-layers])
 
 (defn- enabled-contributions [features]
   (let [enabled (set features)]
