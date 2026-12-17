@@ -444,13 +444,16 @@
     (fn []
       (let [open?   @(re-frame/subscribe [:welcome-layer/open?])
             {:keys [title button-text footer] ask? :dont-show-again? :or {button-text "Get Started!"} :as welcome} @(re-frame/subscribe [:branding/welcome])
-            content @(re-frame/subscribe [:branding/welcome-content])
-            close   #(re-frame/dispatch [:welcome-layer/close (if ask? @dont-show-again? true)])
-            button  [b/button
-                     {:text       button-text
-                      :intent     b/INTENT-PRIMARY
-                      :auto-focus true
-                      :on-click   close}]]
+            content    @(re-frame/subscribe [:branding/welcome-content])
+            has-pers?  @(re-frame/subscribe [:feature/enabled? :feature/personas])
+            personas   (when has-pers? @(re-frame/subscribe [:personas/list]))
+            active-sl  (when has-pers? @(re-frame/subscribe [:personas/active-slug]))
+            close      #(re-frame/dispatch [:welcome-layer/close (if ask? @dont-show-again? true)])
+            button     [b/button
+                        {:text       button-text
+                         :intent     b/INTENT-PRIMARY
+                         :auto-focus true
+                         :on-click   close}]]
         (when welcome
           [b/dialogue
            {:title    (reagent/as-element title)
@@ -459,6 +462,26 @@
             :on-close close}
            [:div.bp3-dialog-body
             content
+            (when (and has-pers? (> (count personas) 1))
+              [:div.welcome-personas
+               {:style {:margin-top "12px" :margin-bottom "12px"}}
+               [:p {:style {:font-weight "600" :margin-bottom "6px"}} "Choose a view (persona):"]
+               [:div {:style {:display "flex" :flex-wrap "wrap" :gap "8px"}}
+                (for [{:keys [slug name description is_public]} personas]
+                  ^{:key slug}
+                  [b/card
+                   {:interactive true
+                    :elevation   (if (= slug active-sl) b/ELEVATION-TWO b/ELEVATION-ONE)
+                    :style       {:padding "8px 10px"
+                                  :flex    "1 1 160px"
+                                  :border  (when (= slug active-sl) "2px solid #137cbd")}
+                    :on-click    #(re-frame/dispatch [:personas/switch slug])}
+                   [:div {:style {:display "flex" :justify-content "space-between" :align-items "center" :gap "6px"}}
+                    [:strong name]
+                    (when-not is_public
+                      [b/tag {:minimal true :intent b/INTENT-PRIMARY} "Auth"])]
+                   (when (seq description)
+                     [:div {:style {:font-size "12px" :margin-top "4px" :opacity 0.85}} description])])]])
             (when-not ask? button)]
            (cond
              ask?   [:div.bp3-dialog-footer
@@ -1592,6 +1615,95 @@
   [component-keys]
   (into [:<>] (map (fn [k] [(components-registry/resolve-component k)]) component-keys)))
 
+(defn restricted-link-dialogue
+  "Non-blocking prompt shown when an unauthenticated user opens a shared link
+   whose persona or active layers require sign-in."
+  []
+  (let [pending @(re-frame/subscribe [:personas/pending-restricted-link])]
+    (when pending
+      [b/dialogue
+       {:title    "Sign in to view restricted content"
+        :is-open  true
+        :on-close #(re-frame/dispatch [:personas/dismiss-restricted-link])}
+       [:div.bp3-dialog-body
+        [:p "This shared map includes a restricted persona or layers. Sign in to view them, or continue with public layers only."]]
+       [:div.bp3-dialog-footer
+        [:div.bp3-dialog-footer-actions
+         [b/button
+          {:text     "Continue with public layers"
+           :on-click #(re-frame/dispatch [:personas/dismiss-restricted-link])}]
+         [b/button
+          {:text     "Sign in"
+           :intent   b/INTENT-PRIMARY
+           :icon     "log-in"
+           :on-click #(re-frame/dispatch [:personas/sign-in-for-link])}]]]])))
+
+(defn persona-account-control
+  "Top-right Persona & Account popover control. Renders when `:feature/personas`
+   or `:feature/authentication` is enabled and at least one persona or OIDC is active."
+  []
+  (let [has-personas?  @(re-frame/subscribe [:feature/enabled? :feature/personas])
+        has-auth?      @(re-frame/subscribe [:feature/enabled? :feature/authentication])
+        personas       (when has-personas? @(re-frame/subscribe [:personas/list]))
+        active-persona (when has-personas? @(re-frame/subscribe [:personas/active]))
+        switching?     (when has-personas? @(re-frame/subscribe [:personas/switching?]))
+        auth-enabled?  (when has-auth? @(re-frame/subscribe [:auth/enabled?]))
+        user           (when has-auth? @(re-frame/subscribe [:auth/user]))
+        signed-in?     (boolean (:access-token user))]
+    (when (or (and has-personas? (seq personas))
+              (and has-auth? auth-enabled?))
+      [:div.control-block.persona-account-control
+       [b/popover
+        {:position b/BOTTOM
+         :content
+         (reagent/as-element
+          [b/menu
+           (when (and has-personas? (seq personas))
+             [:<>
+              [:li.bp3-menu-header [:h6.bp3-heading "Personas"]]
+              (for [{:keys [slug name description is_public]} personas
+                    :let [selected? (= slug (:slug active-persona))]]
+                ^{:key slug}
+                [b/menu-item
+                 {:text     name
+                  :icon     (if selected? "tick" "user")
+                  :active   selected?
+                  :label    (when-not is_public "Auth")
+                  :title    description
+                  :on-click #(when-not selected?
+                               (re-frame/dispatch [:personas/switch slug]))}])
+              (when active-persona
+                [b/menu-item
+                 {:text     "Reset to persona defaults"
+                  :icon     "reset"
+                  :on-click #(re-frame/dispatch [:re-boot])}])])
+           (when (and has-auth? auth-enabled?)
+             [:<>
+              (when (and has-personas? (seq personas))
+                [:li.bp3-menu-divider])
+              (if signed-in?
+                [:<>
+                 [:li.bp3-menu-header [:h6.bp3-heading (or (:name user) (:username user) "Signed in")]]
+                 [b/menu-item
+                  {:text     "Sign out"
+                   :icon     "log-out"
+                   :on-click #(re-frame/dispatch [:auth/sign-out])}]]
+                [b/menu-item
+                 {:text     "Sign in"
+                  :icon     "log-in"
+                  :intent   b/INTENT-PRIMARY
+                  :on-click #(re-frame/dispatch [:auth/sign-in])}])])])}
+        [b/button
+         {:icon    (cond
+                     switching? "refresh"
+                     signed-in? "user"
+                     :else      "people")
+          :text    (or (:name active-persona)
+                       (when signed-in? (or (:username user) "Account"))
+                       "Sign in")
+          :loading (boolean switching?)
+          :small   true}]]])))
+
 (defn layout-app []
   (let [layout             @(re-frame/subscribe [:layout/config])
         hotkey-config      (:hotkeys layout)
@@ -1611,7 +1723,8 @@
         css-class          @(re-frame/subscribe [:branding/css-class])
         has-settings?      @(re-frame/subscribe [:feature/enabled? :feature/settings])
         has-outage?        @(re-frame/subscribe [:feature/enabled? :feature/outage-message])
-        has-layer-preview? @(re-frame/subscribe [:feature/enabled? :feature/layer-preview])]
+        has-layer-preview? @(re-frame/subscribe [:feature/enabled? :feature/layer-preview])
+        has-personas?      @(re-frame/subscribe [:feature/enabled? :feature/personas])]
     [:div#main-wrapper
      {:class (str css-class
                   (when catalogue-open? " catalogue-open")
@@ -1626,6 +1739,8 @@
      
      (into [helper-overlay] (or (:helper-overlay layout) default-helper-overlay))
      [welcome-dialogue]
+     (when has-personas?
+       [restricted-link-dialogue])
      (when has-outage?
        [outage-message-dialogue])
      (when has-settings?
@@ -1695,6 +1810,7 @@
   :control/shortcuts        shortcuts-control
   :control/help             help-control
   :control/layers           layers-control
+  :control/persona-account  persona-account-control
 
   ;; Floating pills
   :pill/state-of-knowledge  state-of-knowledge-pill
