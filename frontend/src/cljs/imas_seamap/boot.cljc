@@ -137,16 +137,27 @@
    - :dispatch-on-start  events dispatched with :initialise-layers
    - :wait-for           events the display waits for before initialising
    - :on-loaded          events dispatched once loading has finished
+   - :auth?              when true, initialize OIDC (:auth/fetch-config -> :auth/oidc-ready) before state/catalogue
+   - :personas?          when true, fetch & resolve initial persona (:personas/fetch -> :personas/ready) before :initialise-layers
    mode: :fresh, or :hash-state / :save-state with `arg` the hash or shortcode."
-  [{:keys [loading-message dispatch-on-start wait-for on-loaded]} mode arg]
-  (let [start-trigger (case mode :fresh :construct-urls (:hash-state :save-state) :load-hash-state)]
+  [{:keys [loading-message dispatch-on-start wait-for on-loaded auth? personas?]} mode arg]
+  (let [post-auth-event   (if auth? :auth/oidc-ready :construct-urls)
+        state-ready-event (case mode :fresh post-auth-event (:hash-state :save-state) :load-hash-state)
+        start-trigger     (if personas? :personas/ready state-ready-event)
+        init-display-evs  (cond-> [[:map/initialise-display]
+                                   [:transect/maybe-query]]
+                            personas? (conj [:personas/post-boot]))]
     {:first-dispatch (if loading-message [:ui/show-loading loading-message] [:ui/show-loading])
      :rules
      (-> [{:when :seen? :events :ui/show-loading :dispatch [:construct-urls]}]
+         (into (when auth?
+                 [{:when :seen? :events :construct-urls :dispatch [:auth/fetch-config]}]))
          (into (case mode
                  :fresh      []
-                 :hash-state [{:when :seen? :events :construct-urls :dispatch [:load-hash-state arg]}]
-                 :save-state [{:when :seen? :events :construct-urls :dispatch [:get-save-state arg [:load-hash-state]]}]))
+                 :hash-state [{:when :seen? :events post-auth-event :dispatch [:load-hash-state arg]}]
+                 :save-state [{:when :seen? :events post-auth-event :dispatch [:get-save-state arg [:load-hash-state]]}]))
+         (into (when personas?
+                 [{:when :seen? :events state-ready-event :dispatch [:personas/fetch]}]))
          (conj (dispatch-rule {:when :seen? :events start-trigger} (into [[:initialise-layers]] dispatch-on-start))
                {:when :seen-all-of? :events [:map/update-base-layers
                                              :map/update-base-layer-groups]
@@ -157,8 +168,7 @@
                 :dispatch-n [[:map/join-keyed-layers]
                              [:map/join-rich-layers]]}
                {:when :seen-all-of? :events (vec wait-for)
-                :dispatch-n [[:map/initialise-display]
-                             [:transect/maybe-query]]}
+                :dispatch-n init-display-evs}
                (assoc (dispatch-rule {:when :seen? :events :ui/hide-loading} on-loaded) :halt? true)
                {:when :seen-any-of? :events [:ajax/default-err-handler] :dispatch [:loading-failed] :halt? true}))}))
 
@@ -171,6 +181,8 @@
     {:loading-message   (:loading labels)
      :dispatch-on-start dispatch-on-start
      :wait-for          wait-for
+     :auth?             (boolean (enabled :feature/authentication))
+     :personas?         (boolean (enabled :feature/personas))
      :on-loaded         (cond-> []
                           (and welcome (not (false? (:open-on-boot? welcome)))) (conj [:welcome-layer/open])
                           (enabled :feature/outage-message)                      (conj [:display.outage-message/open true]))}))

@@ -187,7 +187,7 @@
    {:boot                                 [events/boot
                                            (re-frame/inject-cofx :save-code)
                                            (re-frame/inject-cofx :hash-code)
-                                           (re-frame/inject-cofx :local-storage/get [:seamap-app-state])]
+                                           (re-frame/inject-cofx :local-storage/get [:seamap-app-state :seamap-persona])]
     :construct-urls                       events/construct-urls
     :merge-state                          [events/merge-state]
     :re-boot                              [events/re-boot]
@@ -415,6 +415,30 @@
     :auth/sign-in            [events/auth-sign-in]
     :auth/sign-out           [events/auth-sign-out]}})
 
+(def persona-handlers
+  "Persona listing, switching, default map state, and restricted-link prompts (:feature/personas)."
+  {:subs
+   {:personas/list                    (fn [db _] (get-in db [:personas :list]))
+    :personas/active-slug             (fn [db _] (get-in db [:personas :active-slug]))
+    :personas/loaded?                 (fn [db _] (boolean (get-in db [:personas :loaded?])))
+    :personas/switching?              (fn [db _] (boolean (get-in db [:personas :switching?])))
+    :personas/pending-restricted-link (fn [db _] (get-in db [:personas :pending-restricted-link]))
+    :personas/last-removed-layers     (fn [db _] (get-in db [:personas :last-removed-layers]))}
+
+   :events
+   {:personas/fetch                   [events/personas-fetch]
+    :personas/loaded                  [events/personas-loaded]
+    :personas/failed                  [events/personas-failed]
+    :personas/ready                   events/personas-ready
+    :personas/post-boot               [events/personas-post-boot]
+    :personas/apply-defaults          [events/personas-apply-defaults]
+    :personas/switch                  [events/personas-switch]
+    :personas/layers-refreshed        [events/personas-layers-refreshed]
+    :personas/check-restricted-result events/personas-check-restricted-result
+    :personas/check-restricted-ignored events/personas-check-restricted-ignored
+    :personas/dismiss-restricted-link events/personas-dismiss-restricted-link
+    :personas/sign-in-for-link        [events/personas-sign-in-for-link]}})
+
 ;;; =============================================================================
 ;;; Feature registry
 ;;; =============================================================================
@@ -422,6 +446,7 @@
 (def feature-handlers
   "Feature keyword -> handlers map."
   {:feature/authentication     auth-handlers
+   :feature/personas           persona-handlers
    :feature/featured-maps      sm-registry/handlers
    :feature/state-of-knowledge sok-registry/handlers
    :feature/data-in-region     dir-registry/handlers
@@ -434,6 +459,7 @@
   "Registration order. A later feature may override an earlier one's handlers;
    hazard-layers is last because it overrides time-dimension and side-by-side."
   [:feature/authentication
+   :feature/personas
    :feature/featured-maps
    :feature/state-of-knowledge
    :feature/data-in-region

@@ -65,9 +65,17 @@
   "Boot a deployment. The boot flow (requests to make, events to wait for, what to
    dispatch once loaded) is built by imas-seamap.boot from the deployment config's
    features and branding."
-  [{:keys [save-code hash-code] {:keys [seamap-app-state]} :local-storage/get} [_ api-url-base media-url-base wordpress-url-base img-url-base & [deployment-config]]]
-  (let [opts (boot/options deployment-config)]
-    {:db         (initial-db api-url-base media-url-base wordpress-url-base img-url-base deployment-config)
+  [{:keys [save-code hash-code] {:keys [seamap-app-state seamap-persona]} :local-storage/get} [_ api-url-base media-url-base wordpress-url-base img-url-base & [deployment-config]]]
+  (let [opts      (boot/options deployment-config)
+        boot-mode (cond
+                    (seq save-code)        :save-state
+                    (seq hash-code)        :hash-state
+                    (seq seamap-app-state) :autosave
+                    :else                  :fresh)
+        db        (-> (initial-db api-url-base media-url-base wordpress-url-base img-url-base deployment-config)
+                      (assoc-in [:boot :mode] boot-mode)
+                      (assoc-in [:personas :stored-slug] (when (seq seamap-persona) seamap-persona)))]
+    {:db         db
      :async-flow (cond ; Choose async boot flow based on what information we have for the DB:
                    (seq save-code)        (boot/flow opts :save-state save-code)        ; A shortform save-code that can be used to query for a hash-code
                    (seq hash-code)        (boot/flow opts :hash-state hash-code)        ; A hash-code that can be decoded into the DB's initial state
@@ -134,19 +142,65 @@
       (mapv #(vector :map.rich-layer/get-cql-filter-values %) (filter identity cql-get))
       (mapv #(vector :dynamic-pill.region-control/get-values %) active-dynamic-pills))}))
 
-(defn re-boot [{:keys [db]} _]
-  (let [db (merge-in db/default-db (ajax-loaded-info db))
-        db (apply-deployment-config db (:deployment-config db))
+(defn- apply-persona-default-map-state
+  "Apply the active persona's `default_map_state` (`save_state_hash`, `layer_ids`,
+   `base_layer_id`, `center`, `zoom`) onto `db`, falling back to `:keyed-layers :startup`
+   only when the persona defines neither `save_state_hash` nor `layer_ids`."
+  [db persona]
+  (let [{:keys [save_state_hash layer_ids base_layer_id center zoom]} (:default_map_state persona)
+        all-layers     (get-in db [:map :layers])
+        grouped-bases  (get-in db [:map :grouped-base-layers])
         startup-layers (get-in db [:map :keyed-layers :startup] [])
-        db (-> db
-               (assoc-in [:map :active-layers] startup-layers)
-               (assoc-in [:map :active-base-layer] (first (get-in db [:map :grouped-base-layers])))
-               (assoc :initialised true))
-        {:keys [zoom center bounds]} (:map db)]
-    {:db         db
-     :dispatch   [:map/update-map-view (if (seq startup-layers) {:bounds (:bounding_box (first startup-layers))} {:zoom zoom :center center :bounds bounds})]
-     :local-storage/remove
-     {:name :seamap-app-state}}))
+        ;; If a SaveState hash is attached, merge it first and reconcile layers against permitted catalogue
+        db             (if (seq save_state_hash)
+                         (let [parsed (parse-state save_state_hash (personas-cfg/effective-features db))
+                               db'    (merge-in db (dissoc parsed :story-maps))
+                               ids    (get-in parsed [:map :active])]
+                           (cond-> db'
+                             (seq ids)
+                             (assoc-in [:map :active-layers]
+                                       (vec (remove nil? (ids->layers ids all-layers))))))
+                         db)
+        active-layers  (cond
+                         (seq layer_ids)      (vec (remove nil? (ids->layers layer_ids all-layers)))
+                         (seq save_state_hash) (get-in db [:map :active-layers] [])
+                         :else                 startup-layers)
+        active-base    (or (when base_layer_id
+                             (first (filter #(= (:id %) base_layer_id) grouped-bases)))
+                           (get-in db [:map :active-base-layer])
+                           (first grouped-bases))
+        db             (-> db
+                           (assoc-in [:map :active-layers] active-layers)
+                           (assoc-in [:map :active-base-layer] active-base)
+                           (cond->
+                             (and (vector? center) (= 2 (count center))) (assoc-in [:map :center] center)
+                             (some? zoom)                                (assoc-in [:map :zoom] zoom)))
+        view-opts      (cond
+                         (or center zoom) (cond-> {}
+                                            center (assoc :center center)
+                                            zoom   (assoc :zoom zoom))
+                         (seq active-layers) {:bounds (:bounding_box (first active-layers))}
+                         :else            (select-keys (:map db) [:zoom :center :bounds]))]
+    {:db       db
+     :dispatch [:map/update-map-view view-opts]}))
+
+(defn re-boot [{:keys [db]} _]
+  (let [db      (merge-in db/default-db (ajax-loaded-info db))
+        db      (apply-deployment-config db (:deployment-config db))
+        db      (assoc db :initialised true)
+        persona (when (contains? (personas-cfg/effective-features db) :feature/personas)
+                  (personas-cfg/active-persona db))]
+    (if persona
+      (assoc (apply-persona-default-map-state db persona)
+             :local-storage/remove {:name :seamap-app-state})
+      (let [startup-layers (get-in db [:map :keyed-layers :startup] [])
+            db             (-> db
+                               (assoc-in [:map :active-layers] startup-layers)
+                               (assoc-in [:map :active-base-layer] (first (get-in db [:map :grouped-base-layers]))))
+            {:keys [zoom center bounds]} (:map db)]
+        {:db                   db
+         :dispatch             [:map/update-map-view (if (seq startup-layers) {:bounds (:bounding_box (first startup-layers))} {:zoom zoom :center center :bounds bounds})]
+         :local-storage/remove {:name :seamap-app-state}}))))
 
 (defn loading-screen [db [_ msg]]
   (assoc db
@@ -165,7 +219,12 @@
 
 (defn load-hash-state
   [{:keys [db]} [_ hash-code]]
-  (let [db (merge-in db (parse-state hash-code (personas-cfg/effective-features db)))]
+  (let [parsed (parse-state hash-code (personas-cfg/effective-features db))
+        db     (-> (merge-in db parsed)
+                   (cond-> (and (seq hash-code) (not= hash-code "null"))
+                     (-> (assoc-in [:boot :raw-hash] hash-code)
+                         (assoc-in [:boot :hash-active-ids] (get-in parsed [:map :active]))
+                         (assoc-in [:boot :hash-persona-slug] (get-in parsed [:personas :active-slug])))))]
     (merge
      {:db db}
      (when (and hash-code (not= hash-code "null"))
@@ -302,6 +361,158 @@
   [{:keys [db]} [_ {:keys [encoded-state]}]]
   {:db            db
    :auth/sign-out {:encoded-state (or encoded-state (encode-state db))}})
+
+;;; -----------------------------------------------------------------------------
+;;; Persona Lifecycle, Switching & Restricted-Link Event Handlers
+;;; -----------------------------------------------------------------------------
+
+(defn personas-fetch
+  [{:keys [db]} _]
+  {:db db
+   :http-xhrio [(api/decorate-request
+                 db :personas-url
+                 {:method          :get
+                  :uri             (get-in db [:config :urls :personas-url])
+                  :response-format (ajax/json-response-format {:keywords? true})
+                  :on-success      [:personas/loaded]
+                  :on-failure      [:personas/failed]})]})
+
+(defn personas-loaded
+  [{:keys [db]} [_ personas-list]]
+  (let [boot-mode (get-in db [:boot :mode])
+        hash-slug (get-in db [:boot :hash-persona-slug])
+        url-slug  (when (#{:hash-state :save-state} boot-mode) hash-slug)
+        auto-slug (when (= :autosave boot-mode) hash-slug)
+        {:keys [slug missing-url-slug?]}
+        (personas-cfg/resolve-initial-persona
+         {:personas-list personas-list
+          :url-slug      url-slug
+          :autosave-slug auto-slug
+          :stored-slug   (get-in db [:personas :stored-slug])
+          :fresh-boot?   (= :fresh boot-mode)})]
+    {:db       (-> db
+                   (assoc-in [:personas :list] (vec personas-list))
+                   (assoc-in [:personas :active-slug] slug)
+                   (assoc-in [:personas :loaded?] true)
+                   (assoc-in [:personas :missing-url-slug?] missing-url-slug?))
+     :dispatch [:personas/ready]}))
+
+(defn personas-failed
+  [{:keys [db]} _]
+  {:db       (-> db
+                 (assoc-in [:personas :list] [])
+                 (assoc-in [:personas :active-slug] nil)
+                 (assoc-in [:personas :loaded?] true))
+   :dispatch [:personas/ready]})
+
+(defn personas-ready [db _] db)
+
+(defn personas-apply-defaults
+  [{:keys [db]} _]
+  (if-let [persona (personas-cfg/active-persona db)]
+    (apply-persona-default-map-state db persona)
+    {:db db}))
+
+(defn personas-post-boot
+  "After initial display loads: apply persona default_map_state on a truly fresh
+   boot, or check whether a shared link needs sign-in for a restricted persona/layer."
+  [{:keys [db]} _]
+  (let [boot-mode      (get-in db [:boot :mode])
+        fresh?         (= :fresh boot-mode)
+        shared-link?   (boolean (#{:hash-state :save-state} boot-mode))
+        auth-enabled?  (and (contains? (personas-cfg/effective-features db) :feature/authentication)
+                            (boolean (get-in db [:auth :config :enabled])))
+        signed-out?    (nil? (api/access-token db))
+        missing-slug?  (boolean (get-in db [:personas :missing-url-slug?]))
+        hash-ids       (get-in db [:boot :hash-active-ids])
+        loaded-id-set  (set (map :id (get-in db [:map :layers])))
+        missing-ids    (vec (remove loaded-id-set hash-ids))]
+    (cond
+      (and fresh? (personas-cfg/active-persona db))
+      {:db db :dispatch [:personas/apply-defaults]}
+
+      (and shared-link? auth-enabled? signed-out? missing-slug?)
+      {:db (assoc-in db [:personas :pending-restricted-link]
+                     {:reason :restricted-persona
+                      :hash   (get-in db [:boot :raw-hash])})}
+
+      (and shared-link? auth-enabled? signed-out? (seq missing-ids))
+      {:db db
+       :http-xhrio [(api/decorate-request
+                     db :check-restricted-layers-url
+                     {:method          :post
+                      :uri             (get-in db [:config :urls :check-restricted-layers-url])
+                      :params          {:layer_ids missing-ids}
+                      :format          (ajax/json-request-format)
+                      :response-format (ajax/json-response-format {:keywords? true})
+                      :on-success      [:personas/check-restricted-result]
+                      :on-failure      [:personas/check-restricted-ignored]})]}
+
+      :else
+      {:db db})))
+
+(defn personas-check-restricted-result
+  [db [_ {:keys [any_restricted]}]]
+  (if any_restricted
+    (assoc-in db [:personas :pending-restricted-link]
+              {:reason :restricted-layers
+               :hash   (get-in db [:boot :raw-hash])})
+    db))
+
+(defn personas-check-restricted-ignored [db _] db)
+
+(defn personas-dismiss-restricted-link
+  [db _]
+  (assoc-in db [:personas :pending-restricted-link] nil))
+
+(defn personas-sign-in-for-link
+  [{:keys [db]} _]
+  (let [raw-hash (or (get-in db [:personas :pending-restricted-link :hash])
+                     (get-in db [:boot :raw-hash])
+                     (encode-state db))]
+    {:db           (assoc-in db [:personas :pending-restricted-link] nil)
+     :auth/sign-in {:encoded-state raw-hash}}))
+
+(defn personas-switch
+  "Switch to another permitted persona mid-session: preserve map position &
+   active layers, re-fetch persona-scoped catalogue endpoints, and lazily load
+   any newly enabled feature boot data."
+  [{:keys [db]} [_ slug]]
+  (let [db'      (-> db
+                     (assoc-in [:personas :active-slug] slug)
+                     (assoc-in [:personas :switching?] true)
+                     (assoc-in [:personas :last-removed-layers] nil))
+        urls     (get-in db' [:config :urls])
+        features (personas-cfg/effective-features db')
+        reqs     (personas-cfg/catalogue-refresh-requests features)]
+    {:db                db'
+     :local-storage/set {:name :seamap-persona :value slug}
+     :dispatch          [:boot/load-pending-features]
+     :http-xhrio        (vec (for [{:keys [url on-success]} reqs]
+                               (api/decorate-request
+                                db' url
+                                {:method          :get
+                                 :uri             (get urls url)
+                                 :response-format (ajax/json-response-format {:keywords? true})
+                                 :on-success      on-success
+                                 :on-failure      [:ajax/default-err-handler]})))}))
+
+(defn personas-layers-refreshed
+  "Reconcile active layers against the newly fetched catalogue after a persona
+   switch, preserving map view and keeping permitted active layers."
+  [{:keys [db]} [_ new-layers]]
+  (let [layers                 (vec new-layers)
+        {:keys [kept removed]} (personas-cfg/reconcile-active-layers
+                                (get-in db [:map :active-layers])
+                                layers)
+        db'                    (-> db
+                                   (assoc-in [:map :layers] layers)
+                                   (assoc-in [:map :active-layers] kept)
+                                   (assoc-in [:personas :switching?] false)
+                                   (assoc-in [:personas :last-removed-layers] (mapv :name removed)))]
+    {:db         db'
+     :dispatch-n [[:map/join-keyed-layers]
+                  [:map/join-rich-layers]]}))
 
 (defn help-layer-toggle [db _]
   (update-in db [:display :help-overlay] not))
