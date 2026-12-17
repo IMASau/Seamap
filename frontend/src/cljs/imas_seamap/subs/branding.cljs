@@ -211,6 +211,6 @@
 ;; Slot-specific views should destructure this rather than have one sub per slot.
 (re-frame/reg-sub
  :layout/config
- :<- [:deployment/config]
+ :<- [:effective/config]
  (fn [config _]
    (:layout config)))

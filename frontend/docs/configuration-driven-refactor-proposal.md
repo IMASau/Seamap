@@ -70,6 +70,8 @@ Two details the original proposal missed:
 | Custom CRS | ✗ | ✗ | ✓ (EPSG:3031) | ✗ | ✗ | ✗ |
 | Map max bounds | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ |
 | Data Providers | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| Personas (`:feature/personas`) | opt-in | opt-in | opt-in | opt-in | ✗ | ✗ |
+| Authentication (`:feature/authentication`) | opt-in | opt-in | opt-in | opt-in | ✗ | ✗ |
 | Extra boot requests | SOK, region reports | none (data-in-region is on demand) | none | none | CMIP phases, models, scenarios, seasons | none |
 
 ### Current Problems

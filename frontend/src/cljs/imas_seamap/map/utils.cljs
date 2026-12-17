@@ -3,6 +3,7 @@
 ;;; Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 (ns imas-seamap.map.utils
   (:require [cemerick.url :as url]
+            [imas-seamap.config.personas :as personas-cfg]
             [imas-seamap.map.resolvers :as resolvers]
             [imas-seamap.map.rich-layers :refer [db->ctx enhance-rich-layer layer->rich-layer layer->rich-layer?
                                                  layer->enhanced-rich-layer
@@ -553,7 +554,7 @@
    displayed-layer resolvers apply (see imas-seamap.map.resolvers)."
   ([db] (displayed-layers-lookup db nil))
   ([db map-id]
-   (let [features (get-in db [:deployment-config :features])
+   (let [features (personas-cfg/effective-features db)
          lookup   (layer-displayed-layers-lookup (get-in db [:map :layers]) (rich-layer-fn db))]
      (resolvers/apply-resolvers lookup features map-id (resolvers/inputs features db map-id)))))
 

@@ -76,7 +76,20 @@
                    :states        {}
                    :async-datas   {}}
    :autosave?       false
+   :auth            {:config    nil
+                     :user      nil
+                     :ready?    false
+                     :error     nil
+                     :renewing? false}
+   :personas        {:list                    []
+                     :active-slug             nil
+                     :loaded?                 false
+                     :pending-restricted-link nil}
+   :boot            {:loaded-features #{}}
    :config          {:url-paths {:site-configuration    "siteconfiguration/"
+                                 :auth-config           "auth/config/"
+                                 :personas              "personas/"
+                                 :check-restricted-layers "layers/check-restricted/"
                                  :layer                 "layers/"
                                  :base-layer            "baselayers/"
                                  :base-layer-group      "baselayergroups/"

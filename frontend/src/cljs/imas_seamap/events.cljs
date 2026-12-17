@@ -3,7 +3,10 @@
 ;;; Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 (ns imas-seamap.events
   (:require [ajax.core :as ajax]
+            [imas-seamap.api :as api]
+            [imas-seamap.auth.oidc :as oidc]
             [imas-seamap.boot :as boot]
+            [imas-seamap.config.personas :as personas-cfg]
             [clojure.set :refer [rename-keys] :as set]
             [clojure.string :as string]
             [clojure.data.xml :as xml]
@@ -74,7 +77,7 @@
 (defn merge-state
   "Takes a hash-code and merges it into the current application state."
   [{:keys [db]} [_ hash-code]]
-  (let [parsed-state (-> (parse-state hash-code (get-in db [:deployment-config :features]))
+  (let [parsed-state (-> (parse-state hash-code (personas-cfg/effective-features db))
                          (dissoc :story-maps))
         parsed-state (-> parsed-state
                          (update
@@ -162,7 +165,7 @@
 
 (defn load-hash-state
   [{:keys [db]} [_ hash-code]]
-  (let [db (merge-in db (parse-state hash-code (get-in db [:deployment-config :features])))]
+  (let [db (merge-in db (parse-state hash-code (personas-cfg/effective-features db)))]
     (merge
      {:db db}
      (when (and hash-code (not= hash-code "null"))
@@ -185,17 +188,120 @@
   {:dispatch (conj dispatch (-> save-state first :hashstate))})
 
 (defn initialise-layers
-  "Requests the data every deployment needs plus whatever its enabled features
-   contribute (see imas-seamap.boot/requests)."
+  "Requests the data every deployment needs plus whatever its effective features
+   contribute (see imas-seamap.boot/requests), attaching auth headers and active
+   `?persona=` params where applicable."
   [{:keys [db]} _]
-  (let [urls (get-in db [:config :urls])]
-    {:db         db
-     :http-xhrio (vec (for [{:keys [url on-success on-failure]} (boot/requests (get-in db [:deployment-config :features]))]
-                        {:method          :get
-                         :uri             (get urls url)
-                         :response-format (ajax/json-response-format {:keywords? true})
-                         :on-success      on-success
-                         :on-failure      on-failure}))}))
+  (let [urls     (get-in db [:config :urls])
+        features (personas-cfg/effective-features db)
+        loaded   (into (set (get-in db [:boot :loaded-features]))
+                       (filter (set features) boot/contribution-order))]
+    {:db         (assoc-in db [:boot :loaded-features] loaded)
+     :http-xhrio (vec (for [{:keys [url on-success on-failure]} (boot/requests features)]
+                        (api/decorate-request
+                         db url
+                         {:method          :get
+                          :uri             (get urls url)
+                          :response-format (ajax/json-response-format {:keywords? true})
+                          :on-success      on-success
+                          :on-failure      on-failure})))}))
+
+(defn load-pending-feature-boot-data
+  "Lazily fetch boot data for any features newly enabled by a persona override
+   (within the deployment's registered superset) that have not yet been loaded."
+  [{:keys [db]} _]
+  (let [urls                                           (get-in db [:config :urls])
+        {:keys [features requests dispatch-on-start]}  (personas-cfg/lazy-boot-contributions
+                                                        (personas-cfg/effective-features db)
+                                                        (get-in db [:boot :loaded-features]))]
+    (if (empty? features)
+      {:db db}
+      (cond-> {:db (update-in db [:boot :loaded-features] into features)}
+        (seq requests)
+        (assoc :http-xhrio
+               (vec (for [{:keys [url on-success on-failure]} requests]
+                      (api/decorate-request
+                       db url
+                       {:method          :get
+                        :uri             (get urls url)
+                        :response-format (ajax/json-response-format {:keywords? true})
+                        :on-success      on-success
+                        :on-failure      on-failure}))))
+        (seq dispatch-on-start)
+        (assoc :dispatch-n dispatch-on-start)))))
+
+;;; -----------------------------------------------------------------------------
+;;; OIDC Authentication Event Handlers
+;;; -----------------------------------------------------------------------------
+
+(defn auth-fetch-config
+  [{:keys [db]} _]
+  {:db db
+   :http-xhrio [{:method          :get
+                 :uri             (get-in db [:config :urls :auth-config-url])
+                 :response-format (ajax/json-response-format {:keywords? true})
+                 :on-success      [:auth/config-loaded]
+                 :on-failure      [:auth/config-failed]}]})
+
+(defn auth-config-loaded
+  [{:keys [db]} [_ config]]
+  {:db        (assoc-in db [:auth :config] config)
+   :auth/init {:config   config
+               :on-ready [:auth/oidc-ready]}})
+
+(defn auth-config-failed
+  [{:keys [db]} [_ err]]
+  {:db (-> db
+           (assoc-in [:auth :config] {:enabled false})
+           (assoc-in [:auth :ready?] true)
+           (assoc-in [:auth :error] (str err)))})
+
+(defn auth-oidc-ready
+  [{:keys [db]} [_ {:keys [user stashed-state error]}]]
+  (cond-> {:db (-> db
+                   (assoc-in [:auth :user] user)
+                   (assoc-in [:auth :ready?] true)
+                   (assoc-in [:auth :error] error))}
+    (seq stashed-state)
+    (assoc :dispatch [:load-hash-state stashed-state])))
+
+(defn auth-user-loaded
+  [db [_ user]]
+  (-> db
+      (assoc-in [:auth :user] user)
+      (assoc-in [:auth :renewing?] false)
+      (assoc-in [:auth :error] nil)))
+
+(defn auth-user-unloaded
+  [db _]
+  (-> db
+      (assoc-in [:auth :user] nil)
+      (assoc-in [:auth :renewing?] false)))
+
+(defn auth-session-expired
+  [{:keys [db]} _]
+  (if (get-in db [:auth :renewing?])
+    {:db db}
+    {:db                (assoc-in db [:auth :renewing?] true)
+     :auth/silent-renew {:on-success [:auth/user-loaded]
+                         :on-failure [:auth/silent-renew-error]}}))
+
+(defn auth-silent-renew-error
+  [db [_ err]]
+  (-> db
+      (assoc-in [:auth :user] nil)
+      (assoc-in [:auth :renewing?] false)
+      (assoc-in [:auth :error] err)))
+
+(defn auth-sign-in
+  [{:keys [db]} [_ {:keys [encoded-state]}]]
+  {:db           db
+   :auth/sign-in {:encoded-state (or encoded-state (encode-state db))}})
+
+(defn auth-sign-out
+  [{:keys [db]} [_ {:keys [encoded-state]}]]
+  {:db            db
+   :auth/sign-out {:encoded-state (or encoded-state (encode-state db))}})
 
 (defn help-layer-toggle [db _]
   (update-in db [:display :help-overlay] not))

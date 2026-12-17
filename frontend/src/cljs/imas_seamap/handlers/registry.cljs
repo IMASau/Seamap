@@ -21,6 +21,7 @@
             (reg-event-fx)"
   (:require [re-frame.core :as re-frame]
             [imas-seamap.analytics :refer [analytics-for]]
+            [imas-seamap.config.deployments :as deployments]
             [imas-seamap.handlers.merge :as merge]
             [imas-seamap.events :as events]
             [imas-seamap.interceptors :refer [debug-excluding]]
@@ -200,6 +201,7 @@
     :get-save-state-success               [events/get-save-state-success]
     :initialise-db                        [events/initialise-db]
     :initialise-layers                    [events/initialise-layers]
+    :boot/load-pending-features           [events/load-pending-feature-boot-data]
     :loading-failed                       events/loading-failed
     :update-dynamic-pills                 events/update-dynamic-pills
     :update-site-configuration            events/update-site-configuration
@@ -391,13 +393,36 @@
    {:ui/pinned-legends?                   [events/pinned-legends?]
     :ui/pinned-legends-scale              [events/pinned-legends-scale]}})
 
+(def auth-handlers
+  "Keycloak OIDC authentication (:feature/authentication)."
+  {:subs
+   {:auth/config         (fn [db _] (get-in db [:auth :config]))
+    :auth/enabled?       [:<- [:auth/config] (fn [cfg _] (boolean (:enabled cfg)))]
+    :auth/user           (fn [db _] (get-in db [:auth :user]))
+    :auth/authenticated? [:<- [:auth/user] (fn [user _] (boolean (:access-token user)))]
+    :auth/ready?         (fn [db _] (boolean (get-in db [:auth :ready?])))
+    :auth/error          (fn [db _] (get-in db [:auth :error]))}
+
+   :events
+   {:auth/fetch-config       [events/auth-fetch-config]
+    :auth/config-loaded      [events/auth-config-loaded]
+    :auth/config-failed      [events/auth-config-failed]
+    :auth/oidc-ready         [events/auth-oidc-ready]
+    :auth/user-loaded        events/auth-user-loaded
+    :auth/user-unloaded      events/auth-user-unloaded
+    :auth/session-expired    [events/auth-session-expired]
+    :auth/silent-renew-error events/auth-silent-renew-error
+    :auth/sign-in            [events/auth-sign-in]
+    :auth/sign-out           [events/auth-sign-out]}})
+
 ;;; =============================================================================
 ;;; Feature registry
 ;;; =============================================================================
 
 (def feature-handlers
   "Feature keyword -> handlers map."
-  {:feature/featured-maps      sm-registry/handlers
+  {:feature/authentication     auth-handlers
+   :feature/featured-maps      sm-registry/handlers
    :feature/state-of-knowledge sok-registry/handlers
    :feature/data-in-region     dir-registry/handlers
    :feature/pinned-legends     pinned-legends-handlers
@@ -408,7 +433,8 @@
 (def feature-order
   "Registration order. A later feature may override an earlier one's handlers;
    hazard-layers is last because it overrides time-dimension and side-by-side."
-  [:feature/featured-maps
+  [:feature/authentication
+   :feature/featured-maps
    :feature/state-of-knowledge
    :feature/data-in-region
    :feature/pinned-legends
@@ -426,10 +452,12 @@
 
 (defn register-for-deployment!
   "Register every handler the deployment needs, given its config and optional
-   deployment-specific overrides. Logs the overrides in dev."
+   deployment-specific overrides. Registers the full persona-allowable superset
+   (`deployments/registered-features`) so persona overrides never dispatch to
+   unregistered handlers. Logs the overrides in dev."
   ([deployment-config] (register-for-deployment! deployment-config nil))
   ([deployment-config deployment-handlers]
-   (let [{:keys [handlers overrides]} (handlers-for (:features deployment-config) deployment-handlers)]
+   (let [{:keys [handlers overrides]} (handlers-for (deployments/registered-features deployment-config) deployment-handlers)]
      (when (and ^boolean goog.DEBUG (seq overrides))
        (js/console.info "Handler overrides for" (str (:id deployment-config)) (pr-str overrides)))
      (register-handlers! handlers))))

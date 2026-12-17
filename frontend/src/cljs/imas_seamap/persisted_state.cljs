@@ -18,6 +18,7 @@
   (:require [clojure.set :refer [rename-keys]]
             [goog.crypt.base64 :as b64]
             [cognitect.transit :as t]
+            [imas-seamap.config.personas :as personas-cfg]
             [imas-seamap.state-paths :refer [independent-map-state-path get-independent-map-state assoc-independent-map-state]]))
 
 ;;; -----------------------------------------------------------------------------
@@ -183,10 +184,10 @@
              :opacity-ids (into {} (remove (fn [[_ v]] (= v 100))) (:opacity layer-state)))))
 
 (defn encode-state
-  "A string suitable for storing in the URL's hash. The deployment's features are
-   read from [:deployment-config :features]."
+  "A string suitable for storing in the URL's hash. Reads the effective feature
+   set (base deployment config layered with any active persona UI overrides)."
   [db]
-  (let [features      (get-in db [:deployment-config :features])
+  (let [features      (personas-cfg/effective-features db)
         contributions (enabled-contributions features)
         db            (reduce (fn [db f] (f db)) db (keep :before-encode contributions))
         pruned        (select-paths (->hash-shape db) (persisted-paths features))]
@@ -194,9 +195,9 @@
 
 (defn ajax-loaded-info
   "The part of app-db that survives :re-boot: data loaded over the network and
-   the configuration, as decided by the deployment's features."
+   the configuration, as decided by the effective features."
   [db]
-  (select-paths db (loaded-paths (get-in db [:deployment-config :features]))))
+  (select-paths db (loaded-paths (personas-cfg/effective-features db))))
 
 (defn parse-state
   "The state in a hash, filtered to the paths a deployment with these features
