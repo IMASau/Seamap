@@ -589,7 +589,9 @@
     :feature/time-dimension      ; timeline controls for time-series layers (NHAT)
     :feature/hazard-layers       ; current-view controls, hazard legend, one-active-hazard rule (NHAT)
     :feature/supporting-layers   ; NHAT supporting-layers catalogue tab (currently hidden)
-    :feature/autosave-control})  ; autosave toggle in the map control bar (NHAT)
+    :feature/autosave-control    ; autosave toggle in the map control bar (NHAT)
+    :feature/personas            ; persona switcher, server-filtered catalogue, default map states
+    :feature/authentication})    ; Keycloak OIDC (PKCE) sign-in/out and Bearer JWT API auth
 
 ;;; =============================================================================
 ;;; HELPER FUNCTIONS
@@ -608,3 +610,11 @@
   "Check if a feature is enabled for a deployment"
   [deployment-config feature-key]
   (contains? (:features deployment-config) feature-key))
+
+(defn registered-features
+  "The full set of features whose handlers are registered at boot for a deployment:
+   its base `:features` plus any optional `:persona-features` superset that personas
+   are allowed to toggle on at runtime."
+  [deployment-config]
+  (into (set (:features deployment-config))
+        (:persona-features deployment-config)))
