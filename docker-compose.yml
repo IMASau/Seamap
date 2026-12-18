@@ -18,6 +18,9 @@ services:
     # Installed Python packages live in site-packages, so they survive the mount.
     volumes:
       - ./backend:/app
+      # Shadow any host-local local_settings.py with the env-driven template so
+      # Docker always reads from .env without touching hand-maintained host settings.
+      - ./backend/webapp/local_settings.py.example:/app/webapp/local_settings.py:ro
       # Keep the heavy SQL Server schema/etl tree reachable from settings.
       - ./database:/database
     ports:

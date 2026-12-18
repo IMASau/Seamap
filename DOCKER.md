@@ -26,9 +26,10 @@ the UTAS network you must be on the VPN.
    cp .env.example .env
    ```
 
-   `docker compose` passes these values into the backend container. On first
-   start the container seeds `backend/webapp/local_settings.py` (gitignored)
-   from an env-driven template, so there's no settings file to edit by hand.
+   `docker compose` passes these values into the backend container and
+   bind-mounts `backend/webapp/local_settings.py.example` (read-only) over
+   `/app/webapp/local_settings.py` inside the container, so any hand-maintained
+   host `local_settings.py` is left untouched and Docker always reads from `.env`.
 
 ## Start everything
 

@@ -45,8 +45,11 @@ WORKDIR /app
 COPY requirements.txt base_requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Seeds webapp/local_settings.py from the env-driven template on first start.
-# Copied into the image (not bind-mounted) so it's always on PATH.
+# Seeds webapp/local_settings.py from the env-driven template on first
+# start. Copied into the image (not bind-mounted) so it's always on
+# PATH. However: a bind mount with an existing local_settings will
+# over-ride it, so you may still want a bind-mount from the template.
+# See docker-compose for details.
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
