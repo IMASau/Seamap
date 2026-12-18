@@ -184,13 +184,13 @@
    1. `url-slug` (from URL #hash or ?save= SaveState)
    2. `autosave-slug` (from autosaved seamap-app-state in localStorage)
    3. `stored-slug` (standalone localStorage persona key, only when `fresh-boot?` is true)
-   4. Default public persona (`:is_default true` in `personas-list`)
+   4. Explicit default public persona (`:is_default true` in `personas-list`), or `nil`
+      (the implicit default: no persona curation applied)
 
    Returns `{:slug <string-or-nil> :missing-url-slug? <boolean>}`."
   [{:keys [personas-list url-slug autosave-slug stored-slug fresh-boot?]}]
   (let [available         (set (map :slug personas-list))
-        default-slug      (or (some #(when (:is_default %) (:slug %)) personas-list)
-                              (:slug (first personas-list)))
+        default-slug      (some #(when (:is_default %) (:slug %)) personas-list)
         missing-url-slug? (boolean (and (seq url-slug) (not (contains? available url-slug))))
         chosen            (cond
                             (and (seq url-slug) (contains? available url-slug))

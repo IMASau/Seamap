@@ -1679,7 +1679,7 @@
                                (re-frame/dispatch [:personas/switch slug]))}])
               (when active-persona
                 [b/menu-item
-                 {:text     "Reset to persona defaults"
+                 {:text     "Reset to default"
                   :icon     "reset"
                   :on-click #(re-frame/dispatch [:re-boot])}])])
            (when (and has-auth? auth-enabled?)
@@ -1705,6 +1705,7 @@
                      :else      "people")
           :text    (or (:name active-persona)
                        (when signed-in? (or (:username user) "Account"))
+                       (when (and has-personas? (seq personas)) "Default view")
                        "Sign in")
           :loading (boolean switching?)
           :small   true}]]])))

@@ -160,10 +160,17 @@
                :stored-slug   "educator"
                :fresh-boot?   true}))))
 
-    (testing "4. Falls back to default public persona when nothing else applies"
+    (testing "4. Falls back to explicit default public persona when one exists"
       (is (= {:slug "public" :missing-url-slug? false}
              (personas-cfg/resolve-initial-persona
               {:personas-list personas
+               :fresh-boot?   true}))))
+
+    (testing "5. Falls back to nil (implicit default) when no persona has is_default=true"
+      (is (= {:slug nil :missing-url-slug? false}
+             (personas-cfg/resolve-initial-persona
+              {:personas-list [{:slug "educator" :is_default false}
+                               {:slug "researcher" :is_default false}]
                :fresh-boot?   true}))))))
 
 (deftest boot-flow-sequences-auth-and-personas-before-layers-test

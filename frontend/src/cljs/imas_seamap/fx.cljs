@@ -44,8 +44,9 @@
 
 (re-frame/reg-fx
  :local-storage/remove
- (fn [{:keys [name]}]
-   (js/window.localStorage.removeItem (cljs.core/name name))))
+ (fn [spec]
+   (doseq [{:keys [name]} (if (map? spec) [spec] spec)]
+     (js/window.localStorage.removeItem (cljs.core/name name)))))
 
 (re-frame/reg-cofx
  :local-storage/get

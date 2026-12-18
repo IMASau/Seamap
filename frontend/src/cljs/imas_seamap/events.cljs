@@ -17,6 +17,7 @@
             [imas-seamap.blueprint :as b]
             [imas-seamap.db :as db]
             [imas-seamap.utils :refer [copy-text encode-state geonetwork-force-xml merge-in parse-state append-params-from-map ajax-loaded-info ids->layers first-where]]
+            [imas-seamap.map.events :as mevents]
             [imas-seamap.map.rich-layers :as rich-layers :refer [db->ctx enhance-rich-layer rich-layer->displayed-layer]]
             [imas-seamap.map.utils :as mutils :refer [habitat-layer? download-link latlng-distance init-layer-legend-status init-layer-opacities visible-layers]]
             [re-frame.core :as re-frame]
@@ -190,23 +191,65 @@
     {:db       db
      :dispatch [:map/update-map-view view-opts]}))
 
+(defn- default-public-persona
+  "Return the persona explicitly marked `is_default`, or nil (meaning the
+   implicit default: no persona active / full permitted catalogue)."
+  [db]
+  (some #(when (:is_default %) %) (get-in db [:personas :list])))
+
+(defn- apply-standard-reset-state [db]
+  (let [startup-layers (get-in db [:map :keyed-layers :startup] [])
+        db             (-> db
+                           (assoc-in [:map :active-layers] startup-layers)
+                           (assoc-in [:map :active-base-layer] (first (get-in db [:map :grouped-base-layers]))))
+        {:keys [zoom center bounds]} (:map db)]
+    {:db       db
+     :dispatch [:map/update-map-view (if (seq startup-layers) {:bounds (:bounding_box (first startup-layers))} {:zoom zoom :center center :bounds bounds})]}))
+
 (defn re-boot [{:keys [db]} _]
-  (let [db      (merge-in db/default-db (ajax-loaded-info db))
-        db      (apply-deployment-config db (:deployment-config db))
-        db      (assoc db :initialised true)
-        persona (when (contains? (personas-cfg/effective-features db) :feature/personas)
-                  (personas-cfg/active-persona db))]
-    (if persona
-      (assoc (apply-persona-default-map-state db persona)
+  (let [db           (merge-in db/default-db (ajax-loaded-info db))
+        db           (apply-deployment-config db (:deployment-config db))
+        db           (assoc db :initialised true)
+        personas-on? (contains? (personas-cfg/effective-features db) :feature/personas)
+        default-p    (when personas-on? (default-public-persona db))
+        target-slug  (:slug default-p) ; nil when no persona is marked is_default
+        current-slug (get-in db [:personas :active-slug])]
+    (cond
+      ;; Active persona differs from default (including resetting back to nil / implicit default):
+      ;; re-fetch the catalogue for `target-slug` and apply defaults once layers arrive.
+      (and personas-on? (not= current-slug target-slug))
+      (let [db'      (-> db
+                         (assoc-in [:personas :active-slug] target-slug)
+                         (assoc-in [:personas :switching?] true)
+                         (assoc-in [:personas :apply-defaults-on-refresh?] true)
+                         (assoc-in [:personas :last-removed-layers] nil))
+            urls     (get-in db' [:config :urls])
+            features (personas-cfg/effective-features db')
+            reqs     (personas-cfg/catalogue-refresh-requests features)]
+        (cond-> {:db                   db'
+                 :local-storage/remove (if target-slug
+                                         {:name :seamap-app-state}
+                                         [{:name :seamap-app-state} {:name :seamap-persona}])
+                 :dispatch             [:boot/load-pending-features]
+                 :http-xhrio           (vec (for [{:keys [url on-success]} reqs]
+                                              (api/decorate-request
+                                               db' url
+                                               {:method          :get
+                                                :uri             (get urls url)
+                                                :response-format (ajax/json-response-format {:keywords? true})
+                                                :on-success      on-success
+                                                :on-failure      [:ajax/default-err-handler]})))}
+          target-slug (assoc :local-storage/set {:name :seamap-persona :value target-slug})))
+
+      ;; Already on an explicit default persona: apply its default_map_state directly
+      default-p
+      (assoc (apply-persona-default-map-state db default-p)
              :local-storage/remove {:name :seamap-app-state})
-      (let [startup-layers (get-in db [:map :keyed-layers :startup] [])
-            db             (-> db
-                               (assoc-in [:map :active-layers] startup-layers)
-                               (assoc-in [:map :active-base-layer] (first (get-in db [:map :grouped-base-layers]))))
-            {:keys [zoom center bounds]} (:map db)]
-        {:db                   db
-         :dispatch             [:map/update-map-view (if (seq startup-layers) {:bounds (:bounding_box (first startup-layers))} {:zoom zoom :center center :bounds bounds})]
-         :local-storage/remove {:name :seamap-app-state}}))))
+
+      ;; Implicit default (no active persona, no explicit default persona): standard reset
+      :else
+      (assoc (apply-standard-reset-state db)
+             :local-storage/remove [{:name :seamap-app-state} {:name :seamap-persona}]))))
 
 (defn loading-screen [db [_ msg]]
   (assoc db
@@ -417,7 +460,7 @@
   [{:keys [db]} _]
   (if-let [persona (personas-cfg/active-persona db)]
     (apply-persona-default-map-state db persona)
-    {:db db}))
+    (apply-standard-reset-state db)))
 
 (defn personas-post-boot
   "After initial display loads: apply persona default_map_state on a truly fresh
@@ -504,21 +547,29 @@
                                  :on-failure      [:ajax/default-err-handler]})))}))
 
 (defn personas-layers-refreshed
-  "Reconcile active layers against the newly fetched catalogue after a persona
-   switch, preserving map view and keeping permitted active layers."
+  "Process newly fetched catalogue layers (same pipeline as `:map/update-layers`),
+   reconcile active layers against them (preserving map view and keeping permitted
+   active layers), or apply defaults if triggered by `:re-boot`."
   [{:keys [db]} [_ new-layers]]
-  (let [layers                 (vec new-layers)
+  (let [layers                 (mevents/process-layers new-layers)
+        apply-defaults?        (boolean (get-in db [:personas :apply-defaults-on-refresh?]))
         {:keys [kept removed]} (personas-cfg/reconcile-active-layers
                                 (get-in db [:map :active-layers])
                                 layers)
+        prev-opacity           (get-in db [:layer-state :opacity])
+        prev-legends           (get-in db [:layer-state :legend-shown])
         db'                    (-> db
                                    (assoc-in [:map :layers] layers)
                                    (assoc-in [:map :active-layers] kept)
+                                   (assoc-in [:layer-state :opacity] (init-layer-opacities layers prev-opacity))
+                                   (assoc-in [:layer-state :legend-shown] (init-layer-legend-status layers prev-legends))
                                    (assoc-in [:personas :switching?] false)
-                                   (assoc-in [:personas :last-removed-layers] (mapv :name removed)))]
+                                   (assoc-in [:personas :apply-defaults-on-refresh?] false)
+                                   (assoc-in [:personas :last-removed-layers] (when-not apply-defaults? (mapv :name removed))))]
     {:db         db'
-     :dispatch-n [[:map/join-keyed-layers]
-                  [:map/join-rich-layers]]}))
+     :dispatch-n (cond-> [[:map/join-keyed-layers]
+                          [:map/join-rich-layers]]
+                   apply-defaults? (conj [:personas/apply-defaults]))}))
 
 (defn help-layer-toggle [db _]
   (update-in db [:display :help-overlay] not))
