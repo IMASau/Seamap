@@ -1657,7 +1657,7 @@
         signed-in?     (boolean (:access-token user))]
     (when (or (and has-personas? (seq personas))
               (and has-auth? auth-enabled?))
-      [:div.control-block.persona-account-control
+      [:div.leaflet-control.control-block.persona-account-control
        [b/popover
         {:position b/BOTTOM
          :content
