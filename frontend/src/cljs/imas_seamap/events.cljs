@@ -143,7 +143,7 @@
       (mapv #(vector :dynamic-pill.region-control/get-values %) active-dynamic-pills))}))
 
 (defn- apply-persona-default-map-state
-  "Apply the active persona's `default_map_state` (`save_state_hash`, `layer_ids`,
+  "Apply a persona's `default_map_state` (`save_state_hash`, `layer_ids`,
    `base_layer_id`, `center`, `zoom`) onto `db`, falling back to `:keyed-layers :startup`
    only when the persona defines neither `save_state_hash` nor `layer_ids`."
   [db persona]
@@ -152,10 +152,13 @@
         grouped-bases  (get-in db [:map :grouped-base-layers])
         startup-layers (get-in db [:map :keyed-layers :startup] [])
         ;; If a SaveState hash is attached, merge it first and reconcile layers against permitted catalogue
-        db             (if (seq save_state_hash)
-                         (let [parsed (parse-state save_state_hash (personas-cfg/effective-features db))
-                               db'    (merge-in db (dissoc parsed :story-maps))
-                               ids    (get-in parsed [:map :active])]
+        parsed-save    (when (seq save_state_hash)
+                         (parse-state save_state_hash (personas-cfg/effective-features db)))
+        save-center    (get-in parsed-save [:map :center])
+        save-zoom      (get-in parsed-save [:map :zoom])
+        db             (if parsed-save
+                         (let [db' (merge-in db (dissoc parsed-save :story-maps))
+                               ids (get-in parsed-save [:map :active])]
                            (cond-> db'
                              (seq ids)
                              (assoc-in [:map :active-layers]
@@ -176,11 +179,14 @@
                              (and (vector? center) (= 2 (count center))) (assoc-in [:map :center] center)
                              (some? zoom)                                (assoc-in [:map :zoom] zoom)))
         view-opts      (cond
-                         (or center zoom) (cond-> {}
-                                            center (assoc :center center)
-                                            zoom   (assoc :zoom zoom))
-                         (seq active-layers) {:bounds (:bounding_box (first active-layers))}
-                         :else            (select-keys (:map db) [:zoom :center :bounds]))]
+                         (or center zoom)           (cond-> {}
+                                                      center (assoc :center center)
+                                                      zoom   (assoc :zoom zoom))
+                         (or save-center save-zoom) (cond-> {}
+                                                      save-center (assoc :center save-center)
+                                                      save-zoom   (assoc :zoom save-zoom))
+                         (seq active-layers)        {:bounds (:bounding_box (first active-layers))}
+                         :else                      (select-keys (:map db) [:zoom :center :bounds]))]
     {:db       db
      :dispatch [:map/update-map-view view-opts]}))
 
