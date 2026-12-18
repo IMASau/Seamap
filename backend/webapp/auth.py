@@ -3,8 +3,9 @@
 # Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Iterable, Optional
+from typing import Any, Optional
 
 import jwt
 from django.conf import settings
