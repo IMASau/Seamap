@@ -42,6 +42,10 @@ class LayerSerializer(serializers.ModelSerializer):
     data_classification = serializers.SerializerMethodField()
     organisation = serializers.SerializerMethodField()
     bounding_box = serializers.SerializerMethodField()
+    is_restricted = serializers.SerializerMethodField()
+
+    def get_is_restricted(self, obj):
+        return len(obj.allowed_roles.all()) > 0
 
     def get_category(self, obj):
         return obj.category.name

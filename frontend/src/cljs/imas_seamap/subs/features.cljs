@@ -20,6 +20,13 @@
  (fn [db _]
    (get db :deployment-config)))
 
+;; Returns the current OIDC access token (or nil). Registered unconditionally so
+;; map layer components can subscribe even when :feature/authentication is off.
+(re-frame/reg-sub
+ :auth/access-token
+ (fn [db _]
+   (get-in db [:auth :user :access-token])))
+
 ;; Returns the currently active persona map, or nil.
 (re-frame/reg-sub
  :personas/active

@@ -111,6 +111,11 @@ KEYCLOAK_ROLE_CLAIMS = (
     'groups',
 )
 
+# Optional map of browser-facing server URL prefixes to internal Docker network
+# URLs when Django fetches legends/WFS inside containers, e.g.:
+# {"http://localhost:8085": "http://geoserver:8080"}
+INTERNAL_SERVER_URL_REWRITES = {}
+
 WSGI_APPLICATION = 'webapp.wsgi.application'
 
 

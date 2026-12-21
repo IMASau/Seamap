@@ -1132,12 +1132,14 @@
 
 (defn dynamic-pill-region-control-get-values [{:keys [db]} [_ {:keys [id] :as dynamic-pill}]]
   {:http-xhrio
-   {:method          :get
-    :uri             (get-in db [:config :urls :dynamic-pill-region-control-values-url])
-    :params          {:dynamic-pill-id id}
-    :response-format (ajax/json-response-format)
-    :on-success      [:dynamic-pill.region-control/get-values-success dynamic-pill]
-    :on-failure      [:ajax/default-err-handler]}})
+   (api/decorate-request
+    db :dynamic-pill-region-control-values-url
+    {:method          :get
+     :uri             (get-in db [:config :urls :dynamic-pill-region-control-values-url])
+     :params          {:dynamic-pill-id id}
+     :response-format (ajax/json-response-format)
+     :on-success      [:dynamic-pill.region-control/get-values-success dynamic-pill]
+     :on-failure      [:ajax/default-err-handler]})})
 
 (defn dynamic-pill-region-control-get-values-success [db [_ {:keys [id] :as _dynamic-pill} values]]
   (assoc-in db [:dynamic-pills :async-datas id :region-control :values] values))

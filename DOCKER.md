@@ -54,21 +54,32 @@ live reload exactly like running the servers locally.
 Stop with `Ctrl-C`, or run detached with `docker compose up -d` and stop with
 `docker compose down`.
 
-## Local Keycloak (optional)
+## Local Keycloak & GeoServer (optional)
 
-To develop or test authentication and personas locally against Keycloak, start
-the optional `auth` profile:
+To develop or test authentication, personas, and role-secured WMS layers locally,
+start the optional `auth` profile:
 
 ```sh
 docker compose --profile auth up
 ```
 
-This starts Keycloak at http://localhost:8080 (admin console: `admin` / `admin`)
-with a pre-seeded `seamap-dev` realm (`backend/docker/keycloak/seamap-dev-realm.json`)
-containing the `seamap-spa` public client (PKCE + refresh tokens enabled) and
-sample users (`researcher`/`researcher`, `manager`/`manager`, `poweruser`/`poweruser`).
-Enable it in `.env` by setting `KEYCLOAK_ENABLED=True` and uncommenting the
-`KEYCLOAK_*` variables from `.env.example`, then restart the `backend` service.
+This starts:
+- **Keycloak** at http://localhost:8080 (admin console: `admin` / `admin`)
+  with a pre-seeded `seamap-dev` realm (`backend/docker/keycloak/seamap-dev-realm.json`)
+  containing the `seamap-spa` public client (PKCE + refresh tokens enabled) and
+  sample users (`researcher`/`researcher`, `manager`/`manager`, `poweruser`/`poweruser`).
+- **GeoServer 3.0** at http://localhost:8085/geoserver (admin UI: `admin` / `geoserver`)
+  with the `sec-oidc` extension in Resource Server mode (`backend/docker/geoserver/`),
+  mapping Keycloak's `seamap-researcher` role → `SEAMAP_RESEARCHER` and restricting
+  the built-in `topp:tasmania_roads` demo layer (`layers.properties`) to that role.
+
+Enable them in `.env` by setting `KEYCLOAK_ENABLED=True` and uncommenting the
+`KEYCLOAK_*` and `INTERNAL_SERVER_URL_REWRITES` variables from `.env.example`,
+restart `backend`, and seed the secret layer + `researcher` persona into Django:
+
+```sh
+docker compose exec backend python manage.py seed_secret_dev_layer
+```
 
 ## Local SQL Server (optional)
 

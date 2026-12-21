@@ -83,22 +83,64 @@
 
 (def tile-layer          (r/adapt-react-class ReactLeaflet/TileLayer))
 ;; (def wms-layer           (r/adapt-react-class ReactLeaflet/WMSTileLayer))
+(defn- attach-wms-bearer-tile-loader!
+  "Wrap `instance.createTile` so that when `instance._seamapAuthToken` is set
+   (restricted WMS layers), tiles are fetched via `fetch()` with an
+   `Authorization: Bearer` header and rendered from an Object URL. Public layers
+   (`_seamapAuthToken` nil) delegate untouched to Leaflet's standard `<img>` loader."
+  [^js instance]
+  (let [orig-create-tile (.bind (.-createTile instance) instance)]
+    (set! (.-createTile instance)
+          (fn [coords done]
+            (let [token (.-_seamapAuthToken instance)]
+              (if-not (seq token)
+                (orig-create-tile coords done)
+                (let [tile (.createElement js/document "img")
+                      url  (.getTileUrl instance coords)]
+                  (set! (.-alt tile) "")
+                  (-> (js/fetch url #js {:headers #js {:Authorization (str "Bearer " token)}})
+                      (.then (fn [^js resp]
+                               (if (.-ok resp)
+                                 (.blob resp)
+                                 (throw (js/Error. (str "WMS tile HTTP " (.-status resp)))))))
+                      (.then (fn [blob]
+                               (let [obj-url (js/URL.createObjectURL blob)]
+                                 (set! (.-onload tile)
+                                       (fn []
+                                         (js/URL.revokeObjectURL obj-url)
+                                         (done nil tile)))
+                                 (set! (.-onerror tile)
+                                       (fn [e]
+                                         (js/URL.revokeObjectURL obj-url)
+                                         (done e tile)))
+                                 (set! (.-src tile) obj-url))))
+                      (.catch (fn [err]
+                                (done err tile))))
+                  tile)))))))
+
 (def wms-layer           (r/adapt-react-class
                           (ReactLeafletCore/createLayerComponent
                            ;; Create layer fn
-                           (fn [props context]
-                             (let [url (.-url props)]
+                           (fn [^js props context]
+                             (let [url        (.-url props)
+                                   auth-token (.-authToken props)]
                                (js-delete props "url")
+                               (js-delete props "authToken")
                                (js-delete props "eventHandlers")
-                               (let [instance ((-> L/default .-tileLayer .-wms) url props)]
+                               (let [^js instance ((-> L/default .-tileLayer .-wms) url props)]
+                                 (set! (.-_seamapAuthToken instance) auth-token)
+                                 (attach-wms-bearer-tile-loader! instance)
                                  #js{:instance instance :context context})))
                            ;; Update layer fn
-                           (fn [instance ^js/Object props ^js/Object prev-props]
+                           (fn [^js instance ^js/Object props ^js/Object prev-props]
                              ; TODO: More prop updates?
                              (when (not= (.-opacity props) (.-opacity prev-props))
                                (.setOpacity instance (.-opacity props)))
                              (when (not= (.-cql_filter props) (.-cql_filter prev-props))
-                               (.setParams instance (js-obj "cql_filter" (or (.-cql_filter props) "")))))))) ; ISA-574: L.TileLayer.WMS.setParams doesn't remove values when 'undefined', requiring explicit empty string for the CQL filter case
+                               (.setParams instance (js-obj "cql_filter" (or (.-cql_filter props) ""))))
+                             (when (not= (.-authToken props) (.-authToken prev-props))
+                               (set! (.-_seamapAuthToken instance) (.-authToken props))
+                               (.redraw instance)))))) ; ISA-574: L.TileLayer.WMS.setParams doesn't remove values when 'undefined', requiring explicit empty string for the CQL filter case
 (def wmts-layer          (r/adapt-react-class
                           (ReactLeafletCore/createLayerComponent
                            ;; Create layer fn

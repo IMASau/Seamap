@@ -65,6 +65,36 @@ services:
     volumes:
       - ./backend/docker/keycloak/seamap-dev-realm.json:/opt/keycloak/data/import/seamap-dev-realm.json:ro
 
+  # Local GeoServer 3.0 with sec-oidc Resource Server mode enabled:
+  # maps Keycloak's `seamap-researcher` role -> GeoServer `SEAMAP_RESEARCHER`
+  # and restricts the built-in `topp:tasmania_roads` layer to that role.
+  # Starts with `--profile auth` or `--profile geoserver` on http://localhost:8085/geoserver
+  geoserver:
+    image: docker.osgeo.org/geoserver:3.0.1
+    profiles: ["auth", "geoserver"]
+    entrypoint: ["/opt/seamap-geoserver-seed/entrypoint.sh"]
+    environment:
+      INSTALL_EXTENSIONS: "true"
+      STABLE_EXTENSIONS: "sec-oidc"
+      GEOSERVER_ADMIN_USER: ${GEOSERVER_ADMIN_USER:-admin}
+      GEOSERVER_ADMIN_PASSWORD: ${GEOSERVER_ADMIN_PASSWORD:-geoserver}
+      PROXY_BASE_URL: "http://localhost:8085/geoserver"
+      CORS_ENABLED: "true"
+      CORS_ALLOWED_ORIGINS: "http://localhost:3451,http://localhost:3000"
+      CORS_ALLOWED_METHODS: "GET,POST,PUT,DELETE,HEAD,OPTIONS"
+      CORS_ALLOWED_HEADERS: "Origin,Accept,X-Requested-With,Content-Type,Access-Control-Request-Method,Access-Control-Request-Headers,Authorization"
+      CORS_ALLOW_CREDENTIALS: "true"
+      GEOSERVER_PUBLIC_URL: "http://localhost:8085/geoserver"
+      GEOSERVER_OIDC_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-seamap-spa}
+      GEOSERVER_OIDC_PUBLIC_REALM_URL: ${KEYCLOAK_ISSUER:-http://localhost:8080/realms/seamap-dev}
+      GEOSERVER_OIDC_INTERNAL_REALM_URL: "http://keycloak:8080/realms/seamap-dev"
+    ports:
+      - "8085:8080"
+    volumes:
+      - ./backend/docker/geoserver:/opt/seamap-geoserver-seed:ro
+      - geoserver_data:/opt/geoserver_data
+      - geoserver_exts:/opt/additional_libs
+
   # Optional local SQL Server for offline development / testing migrations.
   # Start with: docker compose --profile db up
   # (Combine with Keycloak: docker compose --profile db --profile auth up)
@@ -90,3 +120,5 @@ volumes:
   frontend_node_modules:
   frontend_m2:
   sqlserver_data:
+  geoserver_data:
+  geoserver_exts:

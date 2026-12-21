@@ -1482,6 +1482,15 @@ def data_in_region(request):
 
     return Response(layer_ids)
 
+def _upstream_auth_headers(request, layer) -> dict:
+    """Forward the caller's Bearer Authorization header when querying an upstream
+    server for a restricted layer."""
+    auth_header = request.META.get('HTTP_AUTHORIZATION', '')
+    if auth_header and layer.allowed_roles.exists():
+        return {'Authorization': auth_header}
+    return {}
+
+
 @action(detail=False)
 @api_view()
 def cql_filter_values(request):
@@ -1518,7 +1527,10 @@ def cql_filter_values(request):
         }
     else:
         try:
-            cql_property_values = rich_layer.layer.cql_property_values(cql_properties)
+            cql_property_values = rich_layer.layer.cql_property_values(
+                cql_properties,
+                auth_headers=_upstream_auth_headers(request, rich_layer.layer),
+            )
         except Exception:
             # In the event the server is down, or the layer is unsupported, return an empty response
             payload = {
@@ -1562,7 +1574,10 @@ def dynamic_pill_region_control_values(request):
     if cached is not None:
         return Response(cached)
 
-    cql_property_values = layer.cql_property_values([dynamic_pill.region_control_cql_property])
+    cql_property_values = layer.cql_property_values(
+        [dynamic_pill.region_control_cql_property],
+        auth_headers=_upstream_auth_headers(request, layer),
+    )
     payload = cql_property_values['values'][0]['values']
     cache.set(cache_key, payload, timeout=60 * 15)
     return Response(payload)
@@ -1587,7 +1602,7 @@ def layer_legend(request: Request, layer_id: int):
         return Response(cached)
 
     try:
-        legend = layer.get_legend()
+        legend = layer.get_legend(auth_headers=_upstream_auth_headers(request, layer))
         cache.set(cache_key, legend, timeout=60 * 15)
         return Response(legend)
     except ValueError:

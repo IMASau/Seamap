@@ -53,7 +53,7 @@ class PersonaViewset(viewsets.ReadOnlyModelViewSet):
 class LayerViewset(viewsets.ReadOnlyModelViewSet):
     queryset = (
         models.Layer.objects.all()
-        .prefetch_related('category', 'data_classification', 'organisation', 'server_type')
+        .prefetch_related('category', 'data_classification', 'organisation', 'server_type', 'allowed_roles')
         .annotate(sort_key_null=Coalesce('sort_key', Value('zzzzzzzz')))
         .order_by('sort_key_null', 'name')
     )
@@ -64,7 +64,7 @@ class LayerViewset(viewsets.ReadOnlyModelViewSet):
         persona = visibility.resolve_persona(self.request)
         return (
             visibility.visible_layers(roles, persona, queryset=models.Layer.objects.all())
-            .prefetch_related('category', 'data_classification', 'organisation', 'server_type')
+            .prefetch_related('category', 'data_classification', 'organisation', 'server_type', 'allowed_roles')
             .annotate(sort_key_null=Coalesce('sort_key', Value('zzzzzzzz')))
             .order_by('sort_key_null', 'name')
         )

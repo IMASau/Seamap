@@ -2,10 +2,12 @@
 # Copyright (c) 2017, Institute of Marine & Antarctic Studies.  Written by Condense Pty Ltd.
 # Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 
+import base64
 import django.utils.timezone
 import re
 import requests
 import xml.etree.ElementTree as ET
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator, RegexValidator
 from django.db import models
@@ -126,6 +128,16 @@ class AccessRole(models.Model):
 
     def __str__(self):
         return self.name
+
+
+def _resolve_internal_url(url: str) -> str:
+    """Rewrite browser-facing server URLs (e.g. http://localhost:8085) to internal
+    Docker network URLs (e.g. http://geoserver:8080) when configured."""
+    rewrites = getattr(settings, 'INTERNAL_SERVER_URL_REWRITES', None) or {}
+    for public_prefix, internal_prefix in rewrites.items():
+        if public_prefix and url.startswith(public_prefix):
+            return internal_prefix + url[len(public_prefix):]
+    return url
 
 
 @python_2_unicode_compatible
@@ -313,7 +325,7 @@ class Layer(models.Model):
 
         return r.json()
 
-    def cql_property_values(self, cql_properties: list) -> dict:
+    def cql_property_values(self, cql_properties: list, auth_headers: dict = None) -> dict:
         params = {
             'service': 'WFS',
             'version': '2.0.0',
@@ -324,7 +336,14 @@ class Layer(models.Model):
         }
         if self.filter:
             params['cql_filter'] = self.filter
-        r = requests.get(url=self.server_url, params=params, verify=False, timeout=30)
+        r = requests.get(
+            url=_resolve_internal_url(self.server_url),
+            params=params,
+            headers=auth_headers or None,
+            verify=False,
+            timeout=30,
+        )
+        r.raise_for_status()
         data = r.json()
 
         features_cql_properties = [
@@ -669,42 +688,14 @@ class Layer(models.Model):
             'style': style
         }
 
-    def _get_geoserver_legend(self) -> Union[str, list[dict]]:
+    def _get_geoserver_legend(self, auth_headers: dict = None) -> Union[str, list[dict]]:
         """
         Retrieves and constructs a list of legend keys for a GeoServer layer.
-
-        This method attempts to obtain the legend data for a GeoServer layer in JSON
-        format. If the legend data can be converted into legend keys, it returns a list
-        of these legend keys. If the legend cannot be processed it instead returns the
-        URL of the legend graphic image in PNG format.
-
-        Returns:
-            Union[str, list[dict]]: If the legend data can be converted, returns a list of
-                dictionaries where each dictionary represents a legend key. Each legend key
-                contains a `label` and `style`. If the legend data cannot be converted, returns
-                the URL of the legend graphic image in PNG format.
-
-        Example:
-            >>> self._get_geoserver_legend()
-            [
-                {
-                    'label': 'Red Polygon',
-                    'style': {
-                        'height': '100%',
-                        'width': '100%',
-                        'backgroundColor': '#ff0000',
-                        'border': '2px solid #000000'
-                    }
-                },
-                ...
-            ] # for successful conversion
-            >>> self._get_geoserver_legend()
-            "https://geoserver...?service=WMS&version=1.1.1&request=GetLegendGraphic&layer=...&format=image/png&transparent=True" # for unsuccessful conversion
-        
-        Note:
-        - The method assumes that `self.server_url` points to a valid GeoServer endpoint
-            that returns data in the expected format.
+        When `auth_headers` are supplied (for a restricted layer) and JSON rule
+        conversion falls back to PNG, returns a `data:image/png;base64,...` URI so
+        the browser does not need to send Authorization headers on `<img src>` tags.
         """
+        target_url = _resolve_internal_url(self.server_url)
         # First, try to get legend data in JSON format
         params = {
             'service': 'WMS',
@@ -716,16 +707,16 @@ class Layer(models.Model):
         }
         if self.style:
             params['style'] = self.style
-        r = requests.get(url=self.server_url, params=params)
-        
+        r = requests.get(url=target_url, params=params, headers=auth_headers or None, timeout=15)
+
         try:
             data = r.json()
-            legend_rules = data['Legend'][0]['rules'] # Get legend rules
-            assert self._geoserver_legend_rule_to_legend_key(legend_rules[0]) # Check if the first legend rule can be converted
-            return [self._geoserver_legend_rule_to_legend_key(legend_rule) for legend_rule in legend_rules] # Convert all legend rules
-        except Exception as e:
-            # If the legend rules cannot be converted, return the legend graphic image URL
-            params = {
+            legend_rules = data['Legend'][0]['rules']
+            assert self._geoserver_legend_rule_to_legend_key(legend_rules[0])
+            return [self._geoserver_legend_rule_to_legend_key(legend_rule) for legend_rule in legend_rules]
+        except Exception:
+            # Fall back to PNG legend graphic
+            png_params = {
                 'service': 'WMS',
                 'version': '1.1.1',
                 'request': 'GetLegendGraphic',
@@ -734,38 +725,17 @@ class Layer(models.Model):
                 'transparent': True,
             }
             if self.style:
-                params['style'] = self.style
-            return requests.get(url=self.server_url, params=params).url
+                png_params['style'] = self.style
+            if auth_headers:
+                png_resp = requests.get(url=target_url, params=png_params, headers=auth_headers, timeout=15)
+                png_resp.raise_for_status()
+                b64 = base64.b64encode(png_resp.content).decode('ascii')
+                return f"data:image/png;base64,{b64}"
+            return requests.Request('GET', self.server_url, params=png_params).prepare().url
 
-    def get_legend(self) -> Union[str, list[dict]]:
+    def get_legend(self, auth_headers: dict = None) -> Union[str, list[dict]]:
         """
         Retrieves the legend for the current layer based on its type and configuration.
-
-        This method determines the appropriate method to fetch the legend based on the
-        type of layer and the availability of a legend URL. If a `legend_url` is
-        provided, it is returned directly.
-
-        Returns:
-            Union[str, list[dict]]: If a `legend_url` is set, returns the `legend_url` as a
-                string. For feature or map-server layers with a valid FeatureServer or MapServer
-                URL, returns a list of dictionaries representing the legend keys. For WMS
-                layers, returns the legend in the form of a list of dictionaries or a string URL
-                depending on whether the legend is successfully converted or not.
-
-        Example:
-            >>> layer.get_legend()
-            [
-                {
-                    'label': 'Red Polygon',
-                    'style': {
-                        'height': '100%',
-                        'width': '100%',
-                        'backgroundColor': '#ff0000',
-                        'border': '2px solid #000000'
-                    }
-                },
-                ...
-            ]
         """
         # If a legend URL is provided, use that
         if self.legend_url:
@@ -773,11 +743,8 @@ class Layer(models.Model):
 
         # If the layer is a feature or map-server layer...
         if self.layer_type in ['feature', 'map-server']:
-            # ...and has a FeatureServer URL, request legend data and transform
             if re.match(r'^(.+?)/services/(.+?)/FeatureServer/.+$', self.server_url):
                 return self._get_feature_server_legend()
-
-            # ...and has a MapServer URL, request legend data and transform
             else:
                 return self._get_map_server_legend()
 
@@ -786,7 +753,7 @@ class Layer(models.Model):
 
         # ...otherwise, if the layer is a WMS layer
         elif self.layer_type in ['wms', 'wms-non-tiled', 'wms-timeseries']:
-            return self._get_geoserver_legend()
+            return self._get_geoserver_legend(auth_headers=auth_headers)
 
         # ...otherwise, layer type is not supported
         else:

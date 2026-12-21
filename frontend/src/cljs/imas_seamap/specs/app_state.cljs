@@ -51,6 +51,7 @@
 (s/def :map.layer/style (s/nilable string?))
 (s/def :map.layer/tooltip (s/nilable string?))
 (s/def :map.layer/crs string?)
+(s/def :map.layer/is_restricted boolean?)
 (s/def :map/layer
   (s/keys :req-un [:map.layer/name
                    :map.layer/server_url
@@ -65,7 +66,8 @@
                    :map.layer/keywords
                    :map.layer/style
                    :map.layer/tooltip
-                   :map.layer/crs]))
+                   :map.layer/crs]
+          :opt-un [:map.layer/is_restricted]))
 
 
 (s/def :map.base-layer/id integer?)

@@ -56,6 +56,7 @@ class LayerViewset(viewsets.ReadOnlyModelViewSet):
                 'data_classification',
                 'organisation',
                 'server_type',
+                'allowed_roles',
                 Prefetch(
                     'hazardlayer__datasets',
                     queryset=models.HazardLayerDataset.objects.select_related(
@@ -186,7 +187,9 @@ def layer_legend(request: Request, layer_id: int) -> Response:
         if layer.server_type.name == 'thredds':
             legend = _get_nhat_thredds_legend(layer)
         else:
-            legend = layer.get_legend()
+            auth_header = request.META.get('HTTP_AUTHORIZATION', '')
+            auth_headers = {'Authorization': auth_header} if (auth_header and layer.allowed_roles.exists()) else None
+            legend = layer.get_legend(auth_headers=auth_headers)
         cache.set(cache_key, legend, timeout=60 * 15)
         return Response(legend)
     except ValueError:

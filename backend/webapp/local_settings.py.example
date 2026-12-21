@@ -83,3 +83,11 @@ KEYCLOAK_CLIENT_ID = os.environ.get('KEYCLOAK_CLIENT_ID', '')
 KEYCLOAK_AUDIENCE = os.environ.get('KEYCLOAK_AUDIENCE') or None
 KEYCLOAK_JWKS_URL = os.environ.get('KEYCLOAK_JWKS_URL', '')
 KEYCLOAK_JWKS_CACHE_SECONDS = int(os.environ.get('KEYCLOAK_JWKS_CACHE_SECONDS', '3600'))
+
+# Comma-separated browser_prefix=internal_prefix pairs for containerised GeoServer,
+# e.g. INTERNAL_SERVER_URL_REWRITES=http://localhost:8085=http://geoserver:8080
+INTERNAL_SERVER_URL_REWRITES = {
+    pair.split('=', 1)[0].strip(): pair.split('=', 1)[1].strip()
+    for pair in os.environ.get('INTERNAL_SERVER_URL_REWRITES', '').split(',')
+    if '=' in pair
+}
