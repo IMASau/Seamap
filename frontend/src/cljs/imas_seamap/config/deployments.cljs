@@ -65,7 +65,9 @@
                   :feature/viewport-only
                   :feature/pinned-legends
                   :feature/outage-message
-                  :feature/layer-preview}
+                  :feature/layer-preview
+                  :feature/authentication
+                  :feature/personas}
 
    ;; Layout configuration (Phase 4: Unified layout). Hotkeys and helper overlay
    ;; use the shared defaults.
@@ -81,7 +83,7 @@
                                               [:control/print :control/omnisearch :control/transect
                                                :control/region :control/share :control/reset]
                                               [:control/shortcuts :control/help]]
-                                  :top-right [:control/layers]}}
+                                  :top-right [:control/persona-account :control/layers]}}
 
    ;; Feature-specific state initialization
    :initial-state
