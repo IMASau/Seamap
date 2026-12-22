@@ -190,29 +190,30 @@
 
 (defmethod layer-component :wms
   [{:keys [boundary-filter layer-opacities layer cql-filter] {:keys [server_url layer_name style hazardlayer is_restricted]} :displayed-layer}]
-  (let [auth-token (when is_restricted @(re-frame/subscribe [:auth/access-token]))]
-    [leaflet/wms-layer
+  (let [auth-token    (when is_restricted @(re-frame/subscribe [:auth/access-token]))
+        wms-component (if is_restricted leaflet/auth-wms-layer leaflet/wms-layer)]
+    [wms-component
      (merge
-      {:url              server_url
-       :layers           layer_name
+      {:url         server_url
+       :layers      layer_name
        :eventHandlers
        {:loading       on-load-start
         :tileloadstart on-tile-load-start
         :tileerror     on-tile-error
         :load          on-load-end} ; sometimes results in tile query errors: https://github.com/PaulLeCam/react-leaflet/issues/626
-       :transparent      true
-       :opacity          (/ (layer-opacities layer) 100)
-       :tiled            true
-       :format           "image/png"}
-      (when auth-token {:authToken auth-token})
+       :transparent true
+       :opacity     (/ (layer-opacities layer) 100)
+       :tiled       true
+       :format      "image/png"}
+      (when is_restricted {:authToken auth-token})
       (when style {:styles style})
       (when boundary-filter (boundary-filter layer))
       (when cql-filter {:cql_filter cql-filter})
       (when hazardlayer
-        {:styles (str "default-scalar/" (:color_palette hazardlayer))
+        {:styles          (str "default-scalar/" (:color_palette hazardlayer))
          :colorscalerange (str (:color_scale_range_min hazardlayer) "," (:color_scale_range_max hazardlayer))
-         :abovemaxcolor (:above_max_color hazardlayer)
-         :belowmincolor (:below_min_color hazardlayer)}))]))
+         :abovemaxcolor   (:above_max_color hazardlayer)
+         :belowmincolor   (:below_min_color hazardlayer)}))]))
 
 (defmethod layer-component :tile
   [{:keys [layer-opacities layer] {:keys [server_url]} :displayed-layer}]
