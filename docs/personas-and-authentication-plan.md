@@ -57,36 +57,40 @@ sequenceDiagram
 
 ## 3. Backend Design (`backend/`)
 
-### 3.1 Keycloak JWT Authentication (`backend/webapp/auth.py`)
+### 3.1 OIDC JWT Authentication (`backend/webapp/auth.py`)
 
-Add a lightweight DRF authentication class (e.g., `KeycloakJWTAuthentication(BaseAuthentication)`) using `PyJWT[crypto]` (which includes `PyJWKClient` for JWKS caching).
+Add a lightweight, provider-agnostic DRF authentication class (`OIDCJWTAuthentication(BaseAuthentication)`) using `PyJWT[crypto]` (`PyJWKClient` for JWKS caching), compatible with Microsoft Entra ID (including B2B App Roles), Auth0, Keycloak, etc.
 
 - **Behavior**:
   - If no `Authorization: Bearer ...` header is present, return `None` (anonymous request; public endpoints continue to work).
-  - If a Bearer token is present, validate signature (via cached JWKS from `KEYCLOAK_JWKS_URL` or derived from `KEYCLOAK_ISSUER`), `exp`, `iss`, and `aud` (configurable).
+  - If a Bearer token is present, validate signature (via cached JWKS discovered from `{OIDC_ISSUER}/.well-known/openid-configuration`, or overridden via `OIDC_JWKS_URL`), `exp`, `iss`, and optional `aud`.
   - Invalid/expired tokens return `AuthenticationFailed` (`401`) so the SPA knows to silently refresh or prompt re-login.
-  - Attach a lightweight, stateless principal object (e.g., `KeycloakPrincipal(sub, username, email, name, roles: frozenset[str])`) to `request.user` — no DB write or Django `User` lookup required.
+  - Attach a lightweight, stateless principal object (`OIDCPrincipal(sub, username, email, name, roles: frozenset[str])`) to `request.user` — no DB write or Django `User` lookup required.
 - **Configurable role extraction**:
-  - Support extracting roles from configurable claim paths (defaulting to standard Keycloak locations: `realm_access.roles`, `resource_access.<client_id>.roles`, and optional `groups` claim).
+  - Support extracting roles from configurable claim paths (`OIDC_ROLE_CLAIMS`, defaulting to `roles` for MS Entra App Roles, `realm_access.roles` and `resource_access.{client_id}.roles` for Keycloak, and `groups`), supporting both nested dotted paths and literal URL-namespaced claim keys (such as Auth0's `https://seamap.org/roles`).
 - **DRF authentication & exception handling** (`backend/webapp/settings.py`, `backend/webapp/handlers.py`):
-  - Explicitly configure `REST_FRAMEWORK['DEFAULT_AUTHENTICATION_CLASSES']` to `['webapp.auth.KeycloakJWTAuthentication']` (dropping implicit DRF Basic/Session auth on API endpoints unless specifically needed for browsable API).
+  - Explicitly configure `REST_FRAMEWORK['DEFAULT_AUTHENTICATION_CLASSES']` to `['webapp.auth.OIDCJWTAuthentication']`.
   - Verify `webapp.handlers.custom_exception_handler` returns clean JSON `401` and `403` payloads (and guards `response is not None` safely) so the SPA can reliably distinguish expired tokens from permission errors.
-- **Settings** (`backend/webapp/settings.py`, `backend/webapp/local_settings.py.example`, and a new tracked repo-root `.env.example` matching `DOCKER.md`):
-  - `KEYCLOAK_ENABLED` (bool, default `False`)
-  - `KEYCLOAK_ISSUER` (e.g., `https://auth.example.org/realms/seamap`)
-  - `KEYCLOAK_CLIENT_ID` (public SPA client ID)
-  - `KEYCLOAK_AUDIENCE` (optional audience check; defaults to `KEYCLOAK_CLIENT_ID` or disabled if Keycloak uses default `account` aud)
-  - `KEYCLOAK_ROLE_CLAIMS` (list of dotted claim paths)
-  - `KEYCLOAK_JWKS_CACHE_SECONDS` (default e.g. `3600`)
+- **Settings** (`backend/webapp/settings.py`, `backend/webapp/local_settings.py.example`, and a tracked repo-root `.env.example` matching `DOCKER.md`):
+  - `OIDC_ENABLED` (bool, default `False`)
+  - `OIDC_ISSUER` (e.g., `https://login.microsoftonline.com/<tenant>/v2.0` or `http://localhost:8080/realms/seamap-dev`)
+  - `OIDC_CLIENT_ID` (public SPA client ID)
+  - `OIDC_SCOPES` (default `'openid profile email'`; e.g. `'openid profile email offline_access api://<app-id>/access_as_user'` on MS Entra ID)
+  - `OIDC_AUDIENCE` (optional audience check & Auth0 authorize parameter)
+  - `OIDC_JWKS_URL` (optional override for split-horizon Docker networking; auto-discovered from `OIDC_ISSUER` when blank)
+  - `OIDC_ROLE_CLAIMS` (list/CSV of claim paths)
+  - `OIDC_JWKS_CACHE_SECONDS` (default `3600`)
 - **Public OIDC config endpoint**:
-  - `GET /api/auth/config/` (dedicated endpoint so environment-managed auth settings stay separate from DB-managed `SiteConfiguration`):
+  - `GET /api/auth/config/`:
     ```json
     {
       "enabled": true,
       "authority": "https://auth.example.org/realms/seamap",
-      "client_id": "seamap-spa"
+      "client_id": "seamap-spa",
+      "scope": "openid profile email"
     }
     ```
+    *(Includes `"audience"` when `OIDC_AUDIENCE` is set.)*
   - Note: Whether personas are enabled is controlled solely by `:feature/personas` in `deployments.cljs` (no duplicate `personas_enabled` flag here). If `:feature/personas` is enabled on a deployment whose `/api/personas/` returns `[]`, the SPA degrades gracefully (hides the switcher and loads the standard permitted catalogue).
 
 ### 3.2 Data Model (`backend/catalogue/models.py`)
@@ -341,7 +345,7 @@ Deployments opt in explicitly (e.g., `tmag-kiosk` omits both). Register handlers
   - Public SPA client `seamap-spa` (PKCE enabled, redirect URIs `http://localhost:3451/*`, web origins `http://localhost:3451`)
   - Sample roles (e.g., `seamap-researcher`, `seamap-manager`)
   - Sample dev users with known passwords for local testing.
-- Document env vars (`KEYCLOAK_ENABLED`, `KEYCLOAK_ISSUER`, `KEYCLOAK_CLIENT_ID`) in `.env.example` and `DOCKER.md`.
+- Document env vars (`OIDC_ENABLED`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_SCOPES`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`) in `.env.example` and `DOCKER.md`.
 
 ### 5.2 Automated Testing
 - **Backend (`python manage.py test` on SQLite, plus SQL Server check)**:

@@ -21,7 +21,7 @@ from catalogue.models import (
     SaveState,
     ServerType,
 )
-from webapp.auth import KeycloakPrincipal
+from webapp.auth import OIDCPrincipal
 
 
 class PersonaModelTests(TestCase):
@@ -173,7 +173,7 @@ class CatalogueVisibilityAPITests(TestCase):
         )
 
     def _as_roles(self, *roles):
-        principal = KeycloakPrincipal(sub="u1", username="tester", roles=frozenset(roles))
+        principal = OIDCPrincipal(sub="u1", username="tester", roles=frozenset(roles))
         self.client.force_authenticate(user=principal)
 
     def test_personas_endpoint_filters_by_roles_and_strips_restricted_default_layers(self):

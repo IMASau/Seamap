@@ -76,13 +76,16 @@ IS_PRODUCTION = env_bool('IS_PRODUCTION', False)
 # Human-readable app name for emails.
 SITE_NAME = os.environ.get('SITE_NAME', 'Seamap Australia')
 
-# Keycloak OIDC / JWT authentication
-KEYCLOAK_ENABLED = env_bool('KEYCLOAK_ENABLED', False)
-KEYCLOAK_ISSUER = os.environ.get('KEYCLOAK_ISSUER', '')
-KEYCLOAK_CLIENT_ID = os.environ.get('KEYCLOAK_CLIENT_ID', '')
-KEYCLOAK_AUDIENCE = os.environ.get('KEYCLOAK_AUDIENCE') or None
-KEYCLOAK_JWKS_URL = os.environ.get('KEYCLOAK_JWKS_URL', '')
-KEYCLOAK_JWKS_CACHE_SECONDS = int(os.environ.get('KEYCLOAK_JWKS_CACHE_SECONDS', '3600'))
+# Provider-agnostic OIDC / JWT authentication (Keycloak, MS Entra ID, Auth0, etc.)
+OIDC_ENABLED = env_bool('OIDC_ENABLED', False)
+OIDC_ISSUER = os.environ.get('OIDC_ISSUER', '')
+OIDC_CLIENT_ID = os.environ.get('OIDC_CLIENT_ID', '')
+OIDC_SCOPES = os.environ.get('OIDC_SCOPES', 'openid profile email')
+OIDC_AUDIENCE = os.environ.get('OIDC_AUDIENCE') or None
+OIDC_JWKS_URL = os.environ.get('OIDC_JWKS_URL', '')
+OIDC_JWKS_CACHE_SECONDS = int(os.environ.get('OIDC_JWKS_CACHE_SECONDS', '3600'))
+if _role_claims := os.environ.get('OIDC_ROLE_CLAIMS', '').strip():
+    OIDC_ROLE_CLAIMS = tuple(c.strip() for c in _role_claims.split(',') if c.strip())
 
 # Comma-separated browser_prefix=internal_prefix pairs for containerised GeoServer,
 # e.g. INTERNAL_SERVER_URL_REWRITES=http://localhost:8085=http://geoserver:8080

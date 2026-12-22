@@ -181,7 +181,7 @@ class PersonaAdmin(admin.ModelAdmin):
         }),
         ('Access Control', {
             'fields': ('required_roles',),
-            'description': 'Leave empty for a public persona. Otherwise, users must hold at least one selected Keycloak role.',
+            'description': 'Leave empty for a public persona. Otherwise, users must hold at least one selected OIDC role.',
         }),
         ('Catalogue Curation', {
             'fields': ('include_all_permitted_layers', 'categories', 'layers', 'excluded_layers'),

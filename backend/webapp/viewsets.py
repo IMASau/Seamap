@@ -23,9 +23,14 @@ def site_configuration(request: Request):
 @api_view(['GET'])
 def auth_config(request: Request):
     """Public OIDC configuration for the frontend SPA (runtime environment-driven)."""
-    enabled = bool(getattr(settings, 'KEYCLOAK_ENABLED', False))
-    return Response({
+    enabled = bool(getattr(settings, 'OIDC_ENABLED', False))
+    payload = {
         'enabled': enabled,
-        'authority': (getattr(settings, 'KEYCLOAK_ISSUER', '') or '').rstrip('/') if enabled else '',
-        'client_id': (getattr(settings, 'KEYCLOAK_CLIENT_ID', '') or '') if enabled else '',
-    })
+        'authority': (getattr(settings, 'OIDC_ISSUER', '') or '').rstrip('/') if enabled else '',
+        'client_id': (getattr(settings, 'OIDC_CLIENT_ID', '') or '') if enabled else '',
+        'scope': (getattr(settings, 'OIDC_SCOPES', 'openid profile email') or 'openid profile email') if enabled else '',
+    }
+    audience = getattr(settings, 'OIDC_AUDIENCE', None)
+    if enabled and audience:
+        payload['audience'] = audience
+    return Response(payload)

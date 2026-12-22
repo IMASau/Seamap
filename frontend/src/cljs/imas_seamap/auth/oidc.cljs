@@ -2,13 +2,14 @@
 ;;; Copyright (c) 2017, Institute of Marine & Antarctic Studies.  Written by Condense Pty Ltd.
 ;;; Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 (ns imas-seamap.auth.oidc
-  "Keycloak OIDC (Authorization Code + PKCE) client wrapper around oidc-client-ts.
+  "Provider-agnostic OIDC (Authorization Code + PKCE) client wrapper around
+   oidc-client-ts (works with Keycloak, Microsoft Entra ID, Auth0, etc.).
 
    Initialized dynamically at runtime from GET /api/auth/config/ so a single
    frontend bundle works across dev, staging, and production. Uses refresh-token
-   renewal (configured on the Keycloak public client) rather than hidden-iframe
-   renewal, and stashes encoded app state in sessionStorage across full-page
-   login and logout redirects."
+   renewal rather than hidden-iframe renewal, supports custom API scopes and
+   audience parameters, and stashes encoded app state in sessionStorage across
+   full-page login and logout redirects."
   (:require ["oidc-client-ts" :refer [UserManager WebStorageStateStore]]
             [re-frame.core :as re-frame]))
 
@@ -78,17 +79,19 @@
        :name          (when profile (.-name profile))
        :email         (when profile (.-email profile))})))
 
-(defn- create-user-manager [{:keys [authority client_id]}]
+(defn- create-user-manager [{:keys [authority client_id scope audience]}]
   (let [redirect-uri (current-redirect-uri)
-        mgr          (UserManager.
-                      #js {:authority                authority
-                           :client_id                client_id
-                           :redirect_uri             redirect-uri
-                           :post_logout_redirect_uri redirect-uri
-                           :response_type            "code"
-                           :scope                    "openid profile email"
-                           :automaticSilentRenew     true
-                           :userStore                (WebStorageStateStore. #js {:store (.-sessionStorage js/window)})})
+        opts         (cond-> {:authority                authority
+                              :client_id                client_id
+                              :redirect_uri             redirect-uri
+                              :post_logout_redirect_uri redirect-uri
+                              :response_type            "code"
+                              :scope                    (if (seq scope) scope "openid profile email")
+                              :automaticSilentRenew     true
+                              :userStore                (WebStorageStateStore. #js {:store (.-sessionStorage js/window)})}
+                       (seq audience)
+                       (assoc :extraQueryParams {:audience audience}))
+        mgr          (UserManager. (clj->js opts))
         events       (.-events mgr)]
     (.addUserLoaded events
                     (fn [user]
@@ -140,7 +143,7 @@
                                    :error         (when err (.-message err))})))))))))
 
 (defn sign-in!
-  "Stash optional encoded app state and redirect to Keycloak for PKCE login."
+  "Stash optional encoded app state and redirect to the OIDC provider for PKCE login."
   [{:keys [encoded-state]}]
   (when-let [^js mgr @user-manager*]
     (when encoded-state
@@ -148,7 +151,7 @@
     (.signinRedirect mgr)))
 
 (defn sign-out!
-  "Stash optional encoded app state and redirect to Keycloak for logout."
+  "Stash optional encoded app state and redirect to the OIDC provider for logout."
   [{:keys [encoded-state]}]
   (when encoded-state
     (stash-state! encoded-state))

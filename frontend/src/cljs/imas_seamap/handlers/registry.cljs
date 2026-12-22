@@ -394,7 +394,7 @@
     :ui/pinned-legends-scale              [events/pinned-legends-scale]}})
 
 (def auth-handlers
-  "Keycloak OIDC authentication (:feature/authentication)."
+  "OIDC authentication (:feature/authentication)."
   {:subs
    {:auth/config         (fn [db _] (get-in db [:auth :config]))
     :auth/enabled?       [:<- [:auth/config] (fn [cfg _] (boolean (:enabled cfg)))]

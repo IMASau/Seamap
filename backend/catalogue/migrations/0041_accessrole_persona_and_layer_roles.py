@@ -15,7 +15,7 @@ class Migration(migrations.Migration):
             name='AccessRole',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('name', models.CharField(help_text="Exact Keycloak role or group name (e.g. 'seamap-researcher').", max_length=200, unique=True)),
+                ('name', models.CharField(help_text="Exact OIDC role or group name (e.g. 'seamap-researcher').", max_length=200, unique=True)),
                 ('description', models.TextField(blank=True, default='')),
             ],
             options={
@@ -45,7 +45,7 @@ class Migration(migrations.Migration):
                 ('default_save_state', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='personas', to='catalogue.savestate')),
                 ('excluded_layers', models.ManyToManyField(blank=True, help_text='Optional exclusions when selecting whole categories or all permitted layers.', related_name='excluded_from_personas', to='catalogue.layer')),
                 ('layers', models.ManyToManyField(blank=True, related_name='personas', to='catalogue.layer')),
-                ('required_roles', models.ManyToManyField(blank=True, help_text='Leave empty for a public persona. If set, user must hold at least one of these Keycloak roles.', related_name='personas', to='catalogue.accessrole')),
+                ('required_roles', models.ManyToManyField(blank=True, help_text='Leave empty for a public persona. If set, user must hold at least one of these OIDC roles.', related_name='personas', to='catalogue.accessrole')),
             ],
             options={
                 'ordering': ('sort_key', 'name'),
@@ -54,6 +54,6 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='layer',
             name='allowed_roles',
-            field=models.ManyToManyField(blank=True, help_text='Leave empty for a public layer. If set, only users holding at least one of these Keycloak roles may access this layer.', related_name='layers', to='catalogue.accessrole'),
+            field=models.ManyToManyField(blank=True, help_text='Leave empty for a public layer. If set, only users holding at least one of these OIDC roles may access this layer.', related_name='layers', to='catalogue.accessrole'),
         ),
     ]

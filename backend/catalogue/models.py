@@ -115,11 +115,11 @@ DOWNLOAD_FORMAT_CHOICES = [
 
 
 class AccessRole(models.Model):
-    """Represents a Keycloak role or group name used to gate layers and personas."""
+    """Represents an OIDC role or group name used to gate layers and personas."""
     name = models.CharField(
         max_length=200,
         unique=True,
-        help_text="Exact Keycloak role or group name (e.g. 'seamap-researcher').",
+        help_text="Exact OIDC role or group name (e.g. 'seamap-researcher').",
     )
     description = models.TextField(blank=True, default='')
 
@@ -212,7 +212,7 @@ class Layer(models.Model):
         AccessRole,
         blank=True,
         related_name='layers',
-        help_text="Leave empty for a public layer. If set, only users holding at least one of these Keycloak roles may access this layer.",
+        help_text="Leave empty for a public layer. If set, only users holding at least one of these OIDC roles may access this layer.",
     )
 
     def __str__(self):
@@ -823,12 +823,12 @@ class Persona(models.Model):
         help_text="Default public persona loaded on first visit (must have no required_roles).",
     )
 
-    # Access control: empty = public persona; non-empty = requires at least one matching Keycloak role
+    # Access control: empty = public persona; non-empty = requires at least one matching OIDC role
     required_roles = models.ManyToManyField(
         AccessRole,
         blank=True,
         related_name='personas',
-        help_text="Leave empty for a public persona. If set, user must hold at least one of these Keycloak roles.",
+        help_text="Leave empty for a public persona. If set, user must hold at least one of these OIDC roles.",
     )
 
     # Catalogue curation

@@ -85,8 +85,8 @@ services:
       CORS_ALLOWED_HEADERS: "Origin,Accept,X-Requested-With,Content-Type,Access-Control-Request-Method,Access-Control-Request-Headers,Authorization"
       CORS_ALLOW_CREDENTIALS: "true"
       GEOSERVER_PUBLIC_URL: "http://localhost:8085/geoserver"
-      GEOSERVER_OIDC_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-seamap-spa}
-      GEOSERVER_OIDC_PUBLIC_REALM_URL: ${KEYCLOAK_ISSUER:-http://localhost:8080/realms/seamap-dev}
+      GEOSERVER_OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-seamap-spa}
+      GEOSERVER_OIDC_PUBLIC_REALM_URL: ${OIDC_ISSUER:-http://localhost:8080/realms/seamap-dev}
       GEOSERVER_OIDC_INTERNAL_REALM_URL: "http://keycloak:8080/realms/seamap-dev"
     ports:
       - "8085:8080"

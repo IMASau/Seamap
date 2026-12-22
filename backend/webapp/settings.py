@@ -92,23 +92,25 @@ TEMPLATES = [
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'webapp.auth.KeycloakJWTAuthentication',
+        'webapp.auth.OIDCJWTAuthentication',
     ],
     'EXCEPTION_HANDLER': 'webapp.handlers.custom_exception_handler',
 }
 
-# Keycloak OIDC / JWT authentication settings (override in local_settings.py / env)
-KEYCLOAK_ENABLED = False
-KEYCLOAK_ISSUER = ''
-KEYCLOAK_CLIENT_ID = ''
-KEYCLOAK_AUDIENCE = None
-KEYCLOAK_JWKS_URL = ''
-KEYCLOAK_JWKS_CACHE_SECONDS = 3600
-KEYCLOAK_ALGORITHMS = ('RS256',)
-KEYCLOAK_ROLE_CLAIMS = (
-    'realm_access.roles',
-    'resource_access.{client_id}.roles',
-    'groups',
+# Provider-agnostic OIDC / JWT authentication settings (Keycloak, MS Entra ID, Auth0, etc.)
+OIDC_ENABLED = False
+OIDC_ISSUER = ''
+OIDC_CLIENT_ID = ''
+OIDC_SCOPES = 'openid profile email'
+OIDC_AUDIENCE = None
+OIDC_JWKS_URL = ''
+OIDC_JWKS_CACHE_SECONDS = 3600
+OIDC_ALGORITHMS = ('RS256',)
+OIDC_ROLE_CLAIMS = (
+    'roles',                             # MS Entra ID App Roles / top-level roles
+    'realm_access.roles',                # Keycloak realm roles
+    'resource_access.{client_id}.roles', # Keycloak client roles
+    'groups',                            # Standard OIDC groups
 )
 
 # Optional map of browser-facing server URL prefixes to internal Docker network

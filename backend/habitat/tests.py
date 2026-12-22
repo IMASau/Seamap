@@ -16,7 +16,7 @@ from catalogue.models import (
     RichLayer,
     ServerType,
 )
-from webapp.auth import KeycloakPrincipal
+from webapp.auth import OIDCPrincipal
 
 
 class HabitatLayerSecurityTests(TestCase):
@@ -44,7 +44,7 @@ class HabitatLayerSecurityTests(TestCase):
         self.restricted_layer.allowed_roles.add(self.role_researcher)
 
     def _as_roles(self, *roles):
-        principal = KeycloakPrincipal(sub="u1", username="tester", roles=frozenset(roles))
+        principal = OIDCPrincipal(sub="u1", username="tester", roles=frozenset(roles))
         self.client.force_authenticate(user=principal)
 
     def test_layer_legend_blocks_unauthorized_even_after_authorized_cache_warm(self):

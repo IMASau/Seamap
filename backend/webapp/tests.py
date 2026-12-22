@@ -13,7 +13,13 @@ from django.test import TestCase, override_settings
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.test import APIClient, APIRequestFactory
 
-from webapp.auth import KeycloakJWTAuthentication, KeycloakPrincipal, extract_roles
+from webapp.auth import (
+    OIDCJWTAuthentication,
+    OIDCPrincipal,
+    _discovered_jwks_uris,
+    discover_jwks_url,
+    extract_roles,
+)
 
 
 def _generate_rsa_keypair():
@@ -31,6 +37,7 @@ def _make_token(private_key, issuer="https://auth.example.org/realms/seamap", **
         "preferred_username": "researcher",
         "email": "researcher@example.org",
         "name": "Dev Researcher",
+        "roles": ["entra-role"],
         "realm_access": {"roles": ["seamap-researcher"]},
         "resource_access": {"seamap-spa": {"roles": ["client-role"]}},
         "groups": ["/tas-fisheries"],
@@ -40,18 +47,39 @@ def _make_token(private_key, issuer="https://auth.example.org/realms/seamap", **
 
 
 class ExtractRolesTests(TestCase):
-    def test_extracts_realm_client_and_group_roles(self):
+    def test_extracts_entra_keycloak_group_and_auth0_url_claims(self):
         claims = {
+            "roles": ["entra-app-role"],
             "realm_access": {"roles": ["role-a", "role-b"]},
             "resource_access": {"seamap-spa": {"roles": ["role-c"]}},
             "groups": ["/group-one", "group-two"],
+            "https://seamap.org/roles": ["auth0-role"],
         }
         roles = extract_roles(
             claims,
-            ("realm_access.roles", "resource_access.{client_id}.roles", "groups"),
+            (
+                "roles",
+                "realm_access.roles",
+                "resource_access.{client_id}.roles",
+                "groups",
+                "https://seamap.org/roles",
+            ),
             client_id="seamap-spa",
         )
-        self.assertEqual(roles, frozenset({"role-a", "role-b", "role-c", "group-one", "group-two"}))
+        self.assertEqual(
+            roles,
+            frozenset(
+                {
+                    "entra-app-role",
+                    "role-a",
+                    "role-b",
+                    "role-c",
+                    "group-one",
+                    "group-two",
+                    "auth0-role",
+                }
+            ),
+        )
 
     def test_handles_missing_and_non_list_claims(self):
         claims = {"realm_access": "not-a-dict", "groups": None}
@@ -59,13 +87,31 @@ class ExtractRolesTests(TestCase):
         self.assertEqual(roles, frozenset())
 
 
-class KeycloakJWTAuthenticationTests(TestCase):
+class OIDCDiscoveryTests(TestCase):
+    def setUp(self):
+        _discovered_jwks_uris.clear()
+
+    def test_discovers_and_caches_jwks_uri_from_well_known_endpoint(self):
+        fake_resp = SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"jwks_uri": "https://login.microsoftonline.com/tenant/discovery/v2.0/keys"},
+        )
+        with patch("webapp.auth.requests.get", return_value=fake_resp) as mock_get:
+            uri1 = discover_jwks_url("https://login.microsoftonline.com/tenant/v2.0", lifespan=3600)
+            uri2 = discover_jwks_url("https://login.microsoftonline.com/tenant/v2.0", lifespan=3600)
+
+        self.assertEqual(uri1, "https://login.microsoftonline.com/tenant/discovery/v2.0/keys")
+        self.assertEqual(uri1, uri2)
+        self.assertEqual(mock_get.call_count, 1)
+
+
+class OIDCJWTAuthenticationTests(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
         cls.private_key, cls.public_key = _generate_rsa_keypair()
         cls.factory = APIRequestFactory()
-        cls.auth = KeycloakJWTAuthentication()
+        cls.auth = OIDCJWTAuthentication()
 
     def _mock_jwk_client(self):
         client = SimpleNamespace(
@@ -74,18 +120,20 @@ class KeycloakJWTAuthenticationTests(TestCase):
         return patch("webapp.auth.get_jwk_client", return_value=client)
 
     @override_settings(
-        KEYCLOAK_ENABLED=True,
-        KEYCLOAK_ISSUER="https://auth.example.org/realms/seamap",
-        KEYCLOAK_CLIENT_ID="seamap-spa",
+        OIDC_ENABLED=True,
+        OIDC_ISSUER="https://auth.example.org/realms/seamap",
+        OIDC_JWKS_URL="https://auth.example.org/jwks",
+        OIDC_CLIENT_ID="seamap-spa",
     )
     def test_no_auth_header_returns_none(self):
         request = self.factory.get("/api/auth/config/")
         self.assertIsNone(self.auth.authenticate(request))
 
     @override_settings(
-        KEYCLOAK_ENABLED=False,
-        KEYCLOAK_ISSUER="https://auth.example.org/realms/seamap",
-        KEYCLOAK_CLIENT_ID="seamap-spa",
+        OIDC_ENABLED=False,
+        OIDC_ISSUER="https://auth.example.org/realms/seamap",
+        OIDC_JWKS_URL="https://auth.example.org/jwks",
+        OIDC_CLIENT_ID="seamap-spa",
     )
     def test_bearer_header_ignored_when_disabled(self):
         token = _make_token(self.private_key)
@@ -93,9 +141,10 @@ class KeycloakJWTAuthenticationTests(TestCase):
         self.assertIsNone(self.auth.authenticate(request))
 
     @override_settings(
-        KEYCLOAK_ENABLED=True,
-        KEYCLOAK_ISSUER="https://auth.example.org/realms/seamap",
-        KEYCLOAK_CLIENT_ID="seamap-spa",
+        OIDC_ENABLED=True,
+        OIDC_ISSUER="https://auth.example.org/realms/seamap",
+        OIDC_JWKS_URL="https://auth.example.org/jwks",
+        OIDC_CLIENT_ID="seamap-spa",
     )
     def test_valid_jwt_authenticates_principal_and_roles(self):
         token = _make_token(self.private_key)
@@ -104,20 +153,21 @@ class KeycloakJWTAuthenticationTests(TestCase):
             result = self.auth.authenticate(request)
         self.assertIsNotNone(result)
         principal, claims = result
-        self.assertIsInstance(principal, KeycloakPrincipal)
+        self.assertIsInstance(principal, OIDCPrincipal)
         self.assertTrue(principal.is_authenticated)
         self.assertEqual(principal.sub, "user-123")
         self.assertEqual(principal.username, "researcher")
         self.assertEqual(
             principal.roles,
-            frozenset({"seamap-researcher", "client-role", "tas-fisheries"}),
+            frozenset({"entra-role", "seamap-researcher", "client-role", "tas-fisheries"}),
         )
         self.assertEqual(claims["sub"], "user-123")
 
     @override_settings(
-        KEYCLOAK_ENABLED=True,
-        KEYCLOAK_ISSUER="https://auth.example.org/realms/seamap",
-        KEYCLOAK_CLIENT_ID="seamap-spa",
+        OIDC_ENABLED=True,
+        OIDC_ISSUER="https://auth.example.org/realms/seamap",
+        OIDC_JWKS_URL="https://auth.example.org/jwks",
+        OIDC_CLIENT_ID="seamap-spa",
     )
     def test_expired_jwt_raises_401(self):
         token = _make_token(self.private_key, exp=int(time.time()) - 10)
@@ -127,9 +177,10 @@ class KeycloakJWTAuthenticationTests(TestCase):
                 self.auth.authenticate(request)
 
     @override_settings(
-        KEYCLOAK_ENABLED=True,
-        KEYCLOAK_ISSUER="https://auth.example.org/realms/seamap",
-        KEYCLOAK_CLIENT_ID="seamap-spa",
+        OIDC_ENABLED=True,
+        OIDC_ISSUER="https://auth.example.org/realms/seamap",
+        OIDC_JWKS_URL="https://auth.example.org/jwks",
+        OIDC_CLIENT_ID="seamap-spa",
     )
     def test_wrong_issuer_raises_401(self):
         token = _make_token(self.private_key, issuer="https://evil.example.org/realms/other")
@@ -139,10 +190,11 @@ class KeycloakJWTAuthenticationTests(TestCase):
                 self.auth.authenticate(request)
 
     @override_settings(
-        KEYCLOAK_ENABLED=True,
-        KEYCLOAK_ISSUER="https://auth.example.org/realms/seamap",
-        KEYCLOAK_CLIENT_ID="seamap-spa",
-        KEYCLOAK_AUDIENCE="seamap-api",
+        OIDC_ENABLED=True,
+        OIDC_ISSUER="https://auth.example.org/realms/seamap",
+        OIDC_JWKS_URL="https://auth.example.org/jwks",
+        OIDC_CLIENT_ID="seamap-spa",
+        OIDC_AUDIENCE="seamap-api",
     )
     def test_wrong_audience_raises_401(self):
         token = _make_token(self.private_key, aud="other-client")
@@ -152,9 +204,10 @@ class KeycloakJWTAuthenticationTests(TestCase):
                 self.auth.authenticate(request)
 
     @override_settings(
-        KEYCLOAK_ENABLED=True,
-        KEYCLOAK_ISSUER="https://auth.example.org/realms/seamap",
-        KEYCLOAK_CLIENT_ID="seamap-spa",
+        OIDC_ENABLED=True,
+        OIDC_ISSUER="https://auth.example.org/realms/seamap",
+        OIDC_JWKS_URL="https://auth.example.org/jwks",
+        OIDC_CLIENT_ID="seamap-spa",
     )
     def test_invalid_bearer_header_returns_401_json_via_api_client(self):
         client = APIClient()
@@ -169,21 +222,23 @@ class AuthConfigEndpointTests(TestCase):
     def setUp(self):
         self.client = APIClient()
 
-    @override_settings(KEYCLOAK_ENABLED=False, KEYCLOAK_ISSUER="https://ignored", KEYCLOAK_CLIENT_ID="ignored")
+    @override_settings(OIDC_ENABLED=False, OIDC_ISSUER="https://ignored", OIDC_CLIENT_ID="ignored")
     def test_disabled_config(self):
         response = self.client.get("/api/auth/config/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             response.json(),
-            {"enabled": False, "authority": "", "client_id": ""},
+            {"enabled": False, "authority": "", "client_id": "", "scope": ""},
         )
 
     @override_settings(
-        KEYCLOAK_ENABLED=True,
-        KEYCLOAK_ISSUER="https://auth.example.org/realms/seamap/",
-        KEYCLOAK_CLIENT_ID="seamap-spa",
+        OIDC_ENABLED=True,
+        OIDC_ISSUER="https://login.microsoftonline.com/tenant/v2.0/",
+        OIDC_CLIENT_ID="entra-client-id",
+        OIDC_SCOPES="openid profile email offline_access api://entra-client-id/access_as_user",
+        OIDC_AUDIENCE="api://entra-client-id",
     )
-    def test_enabled_config(self):
+    def test_enabled_config_includes_scope_and_audience(self):
         response = self.client.get("/api/auth/config/")
         self.assertEqual(response.status_code, 200)
         data = response.json()
@@ -191,8 +246,10 @@ class AuthConfigEndpointTests(TestCase):
             data,
             {
                 "enabled": True,
-                "authority": "https://auth.example.org/realms/seamap",
-                "client_id": "seamap-spa",
+                "authority": "https://login.microsoftonline.com/tenant/v2.0",
+                "client_id": "entra-client-id",
+                "scope": "openid profile email offline_access api://entra-client-id/access_as_user",
+                "audience": "api://entra-client-id",
             },
         )
         self.assertNotIn("personas_enabled", data)

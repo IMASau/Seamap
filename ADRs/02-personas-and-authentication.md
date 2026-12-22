@@ -11,7 +11,7 @@ Seamap deployments currently serve a single, unauthenticated view of the layer c
 We want to support **personas** and **authentication** across deployments:
 
 - **Public personas** that anonymous users can freely select to tailor the catalogue and default map view to their workflow.
-- **Authenticated personas** unlocked via **Keycloak** roles/groups that expose restricted layers and optionally adjust UI features/layout.
+- **Authenticated personas** unlocked via **OIDC** roles/groups (e.g. Microsoft Entra ID, Auth0, Keycloak) that expose restricted layers and optionally adjust UI features/layout.
 
 Personas in some sense are a justification for authentication, but are useful in their own right. AusSeabed has adopted this form of UI.
 
@@ -19,12 +19,12 @@ See [docs/personas-and-authentication-plan.md](../docs/personas-and-authenticati
 
 ## Decisions
 
-### 1. Authentication: SPA OIDC (Authorization Code + PKCE) with Keycloak → Bearer JWTs
+### 1. Authentication: Provider-Agnostic SPA OIDC (Authorization Code + PKCE) → Bearer JWTs
 
-- The ClojureScript SPA performs OIDC **Authorization Code + PKCE** directly against Keycloak and attaches `Authorization: Bearer <access_token>` to Django API requests.
-- Django DRF validates JWTs statelessly against Keycloak's JWKS endpoint and extracts role/group claims (configurable claim path).
-- **No Django `User` / `Group` database sync** is required for catalogue access; Keycloak roles map directly onto `Persona.required_roles` in Django.
-- Public Keycloak OIDC settings (issuer/realm URL, client ID, enabled flag) are served by Django at runtime so a single frontend bundle works across dev, staging, and production.
+- The ClojureScript SPA performs OIDC **Authorization Code + PKCE** directly against any compliant OIDC provider (Keycloak in local dev; MS Entra ID, Auth0, etc. in staging/prod) and attaches `Authorization: Bearer <access_token>` to Django API requests.
+- Django DRF (`OIDCJWTAuthentication`) validates JWTs statelessly against the provider's JWKS endpoint (auto-discovered from `{OIDC_ISSUER}/.well-known/openid-configuration`, or overridden via `OIDC_JWKS_URL` for split-horizon Docker networking) and extracts role/group claims (`OIDC_ROLE_CLAIMS`).
+- **No Django `User` / `Group` database sync** is required for catalogue access; OIDC roles map directly onto `Persona.required_roles` in Django.
+- Public OIDC settings (`authority`, `client_id`, `scope`, optional `audience`, `enabled` flag) are served by Django at runtime so a single frontend bundle works across dev, staging, production, and different OIDC providers.
 
 ### 2. Hybrid Persona Definitions (Django DB/Admin + CLJS UI Presets)
 
@@ -35,7 +35,7 @@ See [docs/personas-and-authentication-plan.md](../docs/personas-and-authenticati
 ### 3. Security Separated from Curation, Enforced Server-Side
 
 - **Security** and **curation** are modeled separately:
-  - `Layer` defaults to public, or may be marked restricted to specific Keycloak roles (`Layer.allowed_roles`).
+  - `Layer` defaults to public, or may be marked restricted to specific OIDC roles (`Layer.allowed_roles`).
   - Each `Persona` curates its catalogue by selecting `Category`s and/or individual `Layer`s, or by opting into "all permitted layers".
 - **Access control scope**: Initial enforcement is at the **Django catalogue API** level (omitting restricted layers and dependent `RichLayer`, `DynamicPill`, `KeyedLayer`, `habitat`, and `nhat` entries unless authorized), structured so WMS/tile proxying can be added later without changing the persona model.
 - **Server-side filtering**: Catalogue endpoints accept `?persona=<slug>` and filter on the server, re-fetching on persona switch or sign-in/sign-out. Response caches (such as `LayerViewset`'s `"layer_list"` and NHAT's `"nhatlayer_list"`) are keyed by `(generation, persona_slug, authorized_role_set)` so invalidation works on `DatabaseCache`.
@@ -50,7 +50,7 @@ See [docs/personas-and-authentication-plan.md](../docs/personas-and-authenticati
 
 ### 5. Local Development
 
-- `docker-compose.yml` includes an optional local Keycloak service (under a Compose profile with a pre-configured dev realm, client, and roles), while remaining configurable to any external Keycloak instance via environment variables.
+- `docker-compose.yml` includes optional local `keycloak` and `geoserver` services (under the `auth` Compose profile with a pre-configured dev realm, client, roles, and role-secured `topp:tasmania_roads` WMS layer), while Seamap itself uses generic `OIDC_*` configuration and remains provider-agnostic.
 
 ## Discussion and Tradeoffs
 

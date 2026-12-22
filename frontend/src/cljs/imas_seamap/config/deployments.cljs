@@ -591,7 +591,7 @@
     :feature/supporting-layers   ; NHAT supporting-layers catalogue tab (currently hidden)
     :feature/autosave-control    ; autosave toggle in the map control bar (NHAT)
     :feature/personas            ; persona switcher, server-filtered catalogue, default map states
-    :feature/authentication})    ; Keycloak OIDC (PKCE) sign-in/out and Bearer JWT API auth
+    :feature/authentication})    ; OIDC (PKCE) sign-in/out and Bearer JWT API auth
 
 ;;; =============================================================================
 ;;; HELPER FUNCTIONS

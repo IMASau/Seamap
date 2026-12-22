@@ -2,7 +2,7 @@
 ;;; Copyright (c) 2017, Institute of Marine & Antarctic Studies.  Written by Condense Pty Ltd.
 ;;; Released under the Affero General Public Licence (AGPL) v3.  See LICENSE file for details.
 (ns imas-seamap.api
-  "Centralized API request helpers for injecting Keycloak Bearer tokens and
+  "Centralized API request helpers for injecting OIDC Bearer tokens and
    active `?persona=<slug>` query parameters on catalogue endpoints.
 
    Pure and dependency-free so it can be unit-tested in the node `:test` build."

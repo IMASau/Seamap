@@ -73,8 +73,8 @@ This starts:
   mapping Keycloak's `seamap-researcher` role → `SEAMAP_RESEARCHER` and restricting
   the built-in `topp:tasmania_roads` demo layer (`layers.properties`) to that role.
 
-Enable them in `.env` by setting `KEYCLOAK_ENABLED=True` and uncommenting the
-`KEYCLOAK_*` and `INTERNAL_SERVER_URL_REWRITES` variables from `.env.example`,
+Enable them in `.env` by setting `OIDC_ENABLED=True` and uncommenting the
+`OIDC_*` and `INTERNAL_SERVER_URL_REWRITES` variables from `.env.example`,
 restart `backend`, and seed the secret layer + `researcher` persona into Django:
 
 ```sh
