@@ -4,6 +4,134 @@ from django.db import migrations, models
 import django.db.models.deletion
 
 
+_AUTO_ID_MODELS = (
+    'baselayer',
+    'baselayergroup',
+    'category',
+    'dataclassification',
+    'dynamicpill',
+    'dynamicpilllayer',
+    'habitatdescriptor',
+    'keyedlayer',
+    'layer',
+    'organisation',
+    'pressure',
+    'regionreport',
+    'richlayer',
+    'richlayeralternateview',
+    'richlayercontrol',
+    'richlayersidebysideview',
+    'richlayertimeline',
+    'servertype',
+    'squidleannotationsdata',
+    'squidleannotationsdataview',
+)
+
+
+def _align_legacy_mssql_keys(apps, schema_editor):
+    """Ensure legacy SQL Server tables match Django's expected PK types/constraints
+    before adding foreign keys from Persona:
+    1. Add PRIMARY KEY ([id]) on `dbo.catalogue_baselayer` if missing.
+    2. Convert `dbo.catalogue_savestate.id` from legacy `varchar(36)` to `char(32)`
+       (matching mssql-django's UUIDField type) while preserving its PRIMARY KEY.
+    """
+    if schema_editor.connection.vendor not in ('microsoft', 'mssql'):
+        return
+
+    quote_name = schema_editor.quote_name
+    with schema_editor.connection.cursor() as cursor:
+        # 1. Ensure catalogue_baselayer.[id] is a primary or unique candidate key
+        cursor.execute(
+            """
+            SELECT kc.type
+            FROM sys.key_constraints kc
+            JOIN sys.index_columns ic
+              ON ic.object_id = kc.parent_object_id
+             AND ic.index_id = kc.unique_index_id
+            JOIN sys.columns c
+              ON c.object_id = ic.object_id
+             AND c.column_id = ic.column_id
+            WHERE kc.parent_object_id = OBJECT_ID(N'catalogue_baselayer')
+              AND kc.type IN ('PK', 'UQ')
+              AND c.name = 'id'
+            """
+        )
+        if cursor.fetchone() is None:
+            cursor.execute(
+                """
+                SELECT 1
+                FROM sys.key_constraints
+                WHERE parent_object_id = OBJECT_ID(N'catalogue_baselayer')
+                  AND type = 'PK'
+                """
+            )
+            if cursor.fetchone() is None:
+                cursor.execute(
+                    "ALTER TABLE [catalogue_baselayer] "
+                    "ADD CONSTRAINT [PK_catalogue_baselayer] PRIMARY KEY CLUSTERED ([id] ASC)"
+                )
+            else:
+                cursor.execute(
+                    "ALTER TABLE [catalogue_baselayer] "
+                    "ADD CONSTRAINT [UQ_catalogue_baselayer_id] UNIQUE ([id] ASC)"
+                )
+
+        # 2. Align catalogue_savestate.id to char(32) if needed, and ensure PK exists
+        cursor.execute(
+            """
+            SELECT LOWER(DATA_TYPE), CHARACTER_MAXIMUM_LENGTH
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_NAME = 'catalogue_savestate'
+              AND COLUMN_NAME = 'id'
+              AND TABLE_SCHEMA = SCHEMA_NAME()
+            """
+        )
+        col_info = cursor.fetchone()
+        if col_info is not None and (col_info[0], col_info[1]) != ('char', 32):
+            cursor.execute(
+                """
+                UPDATE [catalogue_savestate]
+                SET [id] = LOWER(REPLACE([id], '-', ''))
+                WHERE LEN([id]) = 36 AND [id] LIKE '%-%'
+                """
+            )
+            cursor.execute(
+                """
+                SELECT name
+                FROM sys.key_constraints
+                WHERE parent_object_id = OBJECT_ID(N'catalogue_savestate')
+                  AND type = 'PK'
+                """
+            )
+            pk_row = cursor.fetchone()
+            if pk_row is not None:
+                cursor.execute(
+                    f"ALTER TABLE [catalogue_savestate] DROP CONSTRAINT {quote_name(pk_row[0])}"
+                )
+
+            cursor.execute(
+                "ALTER TABLE [catalogue_savestate] ALTER COLUMN [id] CHAR(32) NOT NULL"
+            )
+            cursor.execute(
+                "ALTER TABLE [catalogue_savestate] "
+                "ADD CONSTRAINT [PK_catalogue_savestate] PRIMARY KEY CLUSTERED ([id] ASC)"
+            )
+        elif col_info is not None:
+            cursor.execute(
+                """
+                SELECT name
+                FROM sys.key_constraints
+                WHERE parent_object_id = OBJECT_ID(N'catalogue_savestate')
+                  AND type = 'PK'
+                """
+            )
+            if cursor.fetchone() is None:
+                cursor.execute(
+                    "ALTER TABLE [catalogue_savestate] "
+                    "ADD CONSTRAINT [PK_catalogue_savestate] PRIMARY KEY CLUSTERED ([id] ASC)"
+                )
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -11,10 +139,25 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        # Re-align Django's migration state with the actual INT primary keys in the
+        # existing SQL Server databases (where 0031/0032's BigAutoField changes were
+        # --faked over INT DDL), without altering any existing database columns.
+        migrations.SeparateDatabaseAndState(
+            database_operations=[],
+            state_operations=[
+                migrations.AlterField(
+                    model_name=model_name,
+                    name='id',
+                    field=models.AutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID'),
+                )
+                for model_name in _AUTO_ID_MODELS
+            ],
+        ),
+        migrations.RunPython(_align_legacy_mssql_keys, reverse_code=migrations.RunPython.noop),
         migrations.CreateModel(
             name='AccessRole',
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('id', models.AutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('name', models.CharField(help_text="Exact OIDC role or group name (e.g. 'seamap-researcher').", max_length=200, unique=True)),
                 ('description', models.TextField(blank=True, default='')),
             ],
@@ -25,7 +168,7 @@ class Migration(migrations.Migration):
         migrations.CreateModel(
             name='Persona',
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('id', models.AutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('slug', models.SlugField(max_length=100, unique=True)),
                 ('name', models.CharField(max_length=200)),
                 ('description', models.TextField(blank=True, default='')),
