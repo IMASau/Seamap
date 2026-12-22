@@ -8,10 +8,11 @@
 # volume (see docker-compose.yml) so the bind-mounted source doesn't shadow it.
 FROM node:24-bookworm
 
-# JVM for shadow-cljs.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        default-jre-headless \
-    && rm -rf /var/lib/apt/lists/*
+# Java 21 JVM for shadow-cljs (shadow-cljs 3.4+ / Closure Compiler requires Java 21,
+# class file version 65.0; bookworm's default-jre-headless only ships Java 17).
+COPY --from=eclipse-temurin:21-jre /opt/java/openjdk /opt/java/openjdk
+ENV JAVA_HOME=/opt/java/openjdk
+ENV PATH="${JAVA_HOME}/bin:${PATH}"
 
 WORKDIR /app
 
