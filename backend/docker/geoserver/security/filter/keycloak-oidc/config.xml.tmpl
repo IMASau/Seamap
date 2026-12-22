@@ -1,0 +1,24 @@
+<oauth2LoginAuthentication>
+  <id>seamap-keycloak-oidc-filter</id>
+  <name>keycloak-oidc</name>
+  <className>org.geoserver.security.oauth2.login.GeoServerOAuth2LoginAuthenticationFilter</className>
+  <roleSource class="org.geoserver.security.oauth2.config.OpenIdRoleSource">AccessToken</roleSource>
+  <oidcEnabled>true</oidcEnabled>
+  <oidcClientId>${GEOSERVER_OIDC_CLIENT_ID}</oidcClientId>
+  <oidcUsePKCE>true</oidcUsePKCE>
+  <oidcScopes>openid profile email</oidcScopes>
+  <oidcUserNameAttribute>preferred_username</oidcUserNameAttribute>
+  <baseRedirectUri>${GEOSERVER_PUBLIC_URL}</baseRedirectUri>
+  <oidcAuthorizationUri>${GEOSERVER_OIDC_PUBLIC_REALM_URL}/protocol/openid-connect/auth</oidcAuthorizationUri>
+  <oidcTokenUri>${GEOSERVER_OIDC_INTERNAL_REALM_URL}/protocol/openid-connect/token</oidcTokenUri>
+  <oidcUserInfoUri>${GEOSERVER_OIDC_INTERNAL_REALM_URL}/protocol/openid-connect/userinfo</oidcUserInfoUri>
+  <oidcLogoutUri>${GEOSERVER_OIDC_PUBLIC_REALM_URL}/protocol/openid-connect/logout</oidcLogoutUri>
+  <oidcJwkSetUri>${GEOSERVER_OIDC_INTERNAL_REALM_URL}/protocol/openid-connect/certs</oidcJwkSetUri>
+  <oidcJwsAlgorithmName>RS256</oidcJwsAlgorithmName>
+  <enableResourceServerMode>true</enableResourceServerMode>
+  <enableRedirectAuthenticationEntryPoint>false</enableRedirectAuthenticationEntryPoint>
+  <validateTokenAudience>false</validateTokenAudience>
+  <tokenRolesClaim>realm_access.roles</tokenRolesClaim>
+  <roleConverterString>seamap-researcher=SEAMAP_RESEARCHER;seamap-manager=SEAMAP_MANAGER</roleConverterString>
+  <onlyExternalListedRoles>true</onlyExternalListedRoles>
+</oauth2LoginAuthentication>
