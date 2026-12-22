@@ -207,6 +207,17 @@
     {:slug              chosen
      :missing-url-slug? missing-url-slug?}))
 
+(defn find-grouped-base-layer
+  "Find the grouped base layer in `grouped-base-layers` matching `base-layer-id`,
+   checking both the group's primary `:id` and any secondary `:layers` in the group."
+  [grouped-base-layers base-layer-id]
+  (when base-layer-id
+    (some (fn [group]
+            (when (or (= (:id group) base-layer-id)
+                      (some #(= (:id %) base-layer-id) (:layers group)))
+              group))
+          grouped-base-layers)))
+
 (defn catalogue-refresh-requests
   "Request specs to re-fetch persona-scoped catalogue endpoints when switching
    personas or after sign-in/sign-out."

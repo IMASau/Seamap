@@ -124,6 +124,15 @@
         (is (= "http://api/layers/?persona=public" (:uri req)))
         (is (nil? (:headers req)))))))
 
+(deftest find-grouped-base-layer-test
+  (let [grouped [{:id 1 :name "OSM" :layers []}
+                 {:id 2 :name "Satellite" :layers [{:id 3 :name "Labels"}]}]]
+    (is (= 1 (:id (personas-cfg/find-grouped-base-layer grouped 1))))
+    (is (= 2 (:id (personas-cfg/find-grouped-base-layer grouped 2))))
+    (is (= 2 (:id (personas-cfg/find-grouped-base-layer grouped 3))))
+    (is (nil? (personas-cfg/find-grouped-base-layer grouped 99)))
+    (is (nil? (personas-cfg/find-grouped-base-layer grouped nil)))))
+
 (deftest resolve-initial-persona-precedence-test
   (let [personas [{:slug "public" :is_default true}
                   {:slug "educator" :is_default false}

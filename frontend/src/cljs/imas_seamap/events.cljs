@@ -169,8 +169,9 @@
                          (seq layer_ids)      (vec (remove nil? (ids->layers layer_ids all-layers)))
                          (seq save_state_hash) (get-in db [:map :active-layers] [])
                          :else                 startup-layers)
-        active-base    (or (when base_layer_id
-                             (first (filter #(= (:id %) base_layer_id) grouped-bases)))
+        active-base    (or (personas-cfg/find-grouped-base-layer
+                            grouped-bases
+                            (or base_layer_id (get-in parsed-save [:map :active-base])))
                            (get-in db [:map :active-base-layer])
                            (first grouped-bases))
         db             (-> db
@@ -524,19 +525,32 @@
 
 (defn personas-switch
   "Switch to another permitted persona mid-session: preserve map position &
-   active layers, re-fetch persona-scoped catalogue endpoints, and lazily load
-   any newly enabled feature boot data."
+   active layers, apply the target persona's default base layer if configured,
+   re-fetch persona-scoped catalogue endpoints, and lazily load any newly
+   enabled feature boot data."
   [{:keys [db]} [_ slug]]
-  (let [db'      (-> db
-                     (assoc-in [:personas :active-slug] slug)
-                     (assoc-in [:personas :switching?] true)
-                     (assoc-in [:personas :last-removed-layers] nil))
-        urls     (get-in db' [:config :urls])
-        features (personas-cfg/effective-features db')
-        reqs     (personas-cfg/catalogue-refresh-requests features)]
+  (let [db'             (-> db
+                            (assoc-in [:personas :active-slug] slug)
+                            (assoc-in [:personas :switching?] true)
+                            (assoc-in [:personas :last-removed-layers] nil))
+        persona         (personas-cfg/active-persona db')
+        {:keys [base_layer_id save_state_hash]} (:default_map_state persona)
+        target-base-id  (or base_layer_id
+                            (when (seq save_state_hash)
+                              (get-in (parse-state save_state_hash (personas-cfg/effective-features db'))
+                                      [:map :active-base])))
+        target-base     (personas-cfg/find-grouped-base-layer
+                         (get-in db' [:map :grouped-base-layers])
+                         target-base-id)
+        db'             (cond-> db'
+                          target-base (assoc-in [:map :active-base-layer] target-base))
+        urls            (get-in db' [:config :urls])
+        features        (personas-cfg/effective-features db')
+        reqs            (personas-cfg/catalogue-refresh-requests features)]
     {:db                db'
      :local-storage/set {:name :seamap-persona :value slug}
-     :dispatch          [:boot/load-pending-features]
+     :dispatch-n        [[:boot/load-pending-features]
+                         [:maybe-autosave]]
      :http-xhrio        (vec (for [{:keys [url on-success]} reqs]
                                (api/decorate-request
                                 db' url
